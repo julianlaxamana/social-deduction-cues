@@ -29,6 +29,14 @@ const CUES: Cue[] = [
     changeUnit: '%',
   },
   {
+    feature: 'volume',
+    name: 'Volume',
+    higher: '▲ louder',
+    lower: '▼ quieter',
+    unit: ' dB',
+    changeUnit: ' dB',
+  },
+  {
     feature: 'pauses',
     name: 'Pauses',
     higher: '▲ pauses',

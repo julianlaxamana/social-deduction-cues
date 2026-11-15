@@ -54,11 +54,40 @@ const ICE_SERVERS: RTCIceServer[] = import.meta.env.VITE_ICE_SERVERS
   ? JSON.parse(import.meta.env.VITE_ICE_SERVERS)
   : [{ urls: 'stun:stun.l.google.com:19302' }]
 
+/**
+ * Opens the microphone a second time, with automatic gain control off. Voice chat
+ * keeps it on so everyone is easy to hear, but that hides how loudly they talk.
+ */
+async function openUnleveled(microphone: MediaStream): Promise<MediaStream | null> {
+  const deviceId = microphone.getAudioTracks()[0]?.getSettings().deviceId
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        // Still on, or this would pick up the other players from the speakers.
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: false,
+      },
+    })
+    // Some browsers ignore the request, and a levelled volume means nothing.
+    if (stream.getAudioTracks()[0]?.getSettings().autoGainControl === false) {
+      return stream
+    }
+    for (const track of stream.getTracks()) track.stop()
+  } catch (error) {
+    console.warn('Could not open the microphone a second time', error)
+  }
+  console.warn('Automatic gain control cannot be turned off, so volume is not measured')
+  return null
+}
+
 export class VoiceChat {
   private readonly events: VoiceEvents
   private readonly peers = new Map<string, Peer>()
   private send: (message: ClientMessage) => void = () => {}
   private microphone: MediaStream | null = null
+  private unleveled: MediaStream | null = null
   private microphoneMeter: LevelMeter | null = null
 
   constructor(events: VoiceEvents) {
@@ -76,15 +105,24 @@ export class VoiceChat {
         },
       })
       this.microphoneMeter = new LevelMeter(this.microphone)
-      return true
     } catch (error) {
       console.warn('No microphone available', error)
       return false
     }
+    this.unleveled = await openUnleveled(this.microphone)
+    return true
   }
 
   get microphoneStream(): MediaStream | null {
     return this.microphone
+  }
+
+  /**
+   * The same microphone without automatic gain control, for measuring how loudly
+   * the player talks. Null if the browser can't provide that.
+   */
+  get unleveledStream(): MediaStream | null {
+    return this.unleveled
   }
 
   setSender(send: (message: ClientMessage) => void): void {
@@ -96,13 +134,16 @@ export class VoiceChat {
     for (const id of [...this.peers.keys()]) this.removePeer(id)
     this.microphoneMeter?.disconnect()
     this.microphoneMeter = null
-    for (const track of this.microphone?.getTracks() ?? []) track.stop()
+    for (const stream of [this.microphone, this.unleveled]) {
+      for (const track of stream?.getTracks() ?? []) track.stop()
+    }
     this.microphone = null
+    this.unleveled = null
   }
 
   setMuted(muted: boolean): void {
-    for (const track of this.microphone?.getAudioTracks() ?? []) {
-      track.enabled = !muted
+    for (const stream of [this.microphone, this.unleveled]) {
+      for (const track of stream?.getAudioTracks() ?? []) track.enabled = !muted
     }
   }
 

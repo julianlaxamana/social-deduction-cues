@@ -48,6 +48,8 @@ MAX_SPEECH_BYTES = BYTES_PER_SECOND * 10
 # Rather than captions falling further and further behind, drop speech once the
 # server has this many utterances waiting.
 MAX_PENDING_CAPTIONS = 8
+# Quieter than any microphone picks up; a reported volume below this is wrong.
+MIN_VOLUME_DB = -100.0
 
 
 @dataclass(eq=False)
@@ -177,8 +179,25 @@ async def handle_game_action(room: Room, peer: Peer, message: dict) -> None:
     await sync_room(room)
 
 
+def reported_volume(value: object) -> float | None:
+    """
+    How loudly a player says they spoke, in dBFS, if that is a believable number.
+
+    This is the one voice feature the browser measures, because the audio it
+    sends has had its volume evened out to keep quiet microphones captioned.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if MIN_VOLUME_DB <= value <= 0 else None
+
+
 async def caption_speech(
-    room: Room, peer: Peer, pcm: bytes, log: GameLog | None, end: float
+    room: Room,
+    peer: Peer,
+    pcm: bytes,
+    volume: float | None,
+    log: GameLog | None,
+    end: float,
 ) -> None:
     measured = {}
     try:
@@ -197,6 +216,8 @@ async def caption_speech(
         await send(peer, {"type": "error", "message": "Captions are unavailable"})
         return
     if text:
+        if volume is not None:
+            measured["volume"] = volume
         if log and peer.save_speech:
             log.write_speech(peer.id, end - len(pcm) / BYTES_PER_SECOND, end, text)
         caption = {
@@ -209,7 +230,7 @@ async def caption_speech(
         await asyncio.gather(*(send(other, caption) for other in room.peers.values()))
 
 
-def finish_speech(room: Room, peer: Peer) -> None:
+def finish_speech(room: Room, peer: Peer, volume: float | None = None) -> None:
     pcm = bytes(peer.speech)
     peer.speech.clear()
     if len(pcm) < MIN_SPEECH_BYTES:
@@ -221,7 +242,7 @@ def finish_speech(room: Room, peer: Peer) -> None:
     # transcribed. Speech still belongs to the game it was said in.
     log = room.log
     end = log.now() if log else 0.0
-    task = asyncio.create_task(caption_speech(room, peer, pcm, log, end))
+    task = asyncio.create_task(caption_speech(room, peer, pcm, volume, log, end))
     caption_tasks.add(task)
     task.add_done_callback(caption_tasks.discard)
 
@@ -244,7 +265,7 @@ async def handle_messages(room: Room, peer: Peer) -> None:
         if not isinstance(message, dict):
             continue
         if message.get("type") == "speech-end":
-            finish_speech(room, peer)
+            finish_speech(room, peer, reported_volume(message.get("volume")))
         elif message.get("type") == "signal":
             target = room.peers.get(message.get("to"))
             if target is not None and target is not peer:

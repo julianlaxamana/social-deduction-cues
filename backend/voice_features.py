@@ -58,6 +58,8 @@ FEATURES = {
     "pitch": Feature(_semitones, noticeable=1.5, digits=0),
     # Syllables per second while talking, compared in percent.
     "speed": Feature(_percent, noticeable=15),
+    # Loudness in dBFS, compared in dB. Measured by the browser; see main.py.
+    "volume": Feature(_points, noticeable=3),
     # Percent of the utterance spent silent, compared in percentage points.
     "pauses": Feature(_points, noticeable=15, digits=0),
 }

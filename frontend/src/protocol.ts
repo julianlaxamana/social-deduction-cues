@@ -73,7 +73,7 @@ export interface VoiceReading {
   trend: 'calibrating' | 'higher' | 'lower' | 'steady'
 }
 
-export type VoiceFeature = 'pitch' | 'speed' | 'pauses'
+export type VoiceFeature = 'pitch' | 'speed' | 'volume' | 'pauses'
 
 /** A reading is null when that feature could not be measured. */
 export type VoiceReadings = Record<VoiceFeature, VoiceReading | null> & {
@@ -105,7 +105,8 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'play'; cards: number[] }
   | { type: 'call' }
-  | { type: 'speech-end' }
+  /** `volume` is how loudly the player spoke in dBFS, if it could be measured. */
+  | { type: 'speech-end'; volume: number | null }
 
 export const REVOLVER_CHAMBERS = 6
 export const RANK_NAMES: Record<Rank, string> = {

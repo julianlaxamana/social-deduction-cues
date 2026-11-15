@@ -29,7 +29,7 @@ const voice = new VoiceChat({
 
 const speech = new SpeechCapture({
   onAudio: (pcm) => connection?.sendBinary(pcm),
-  onSpeechEnd: () => connection?.send({ type: 'speech-end' }),
+  onSpeechEnd: (volume) => connection?.send({ type: 'speech-end', volume }),
 })
 
 const hud = new Hud({
@@ -101,7 +101,7 @@ async function join(
   hud.showCaptionsEnabled(captionsEnabled)
   const stream = voice.microphoneStream
   // Captions are a bonus: the game and voice chat carry on without them.
-  if (stream) speech.start(stream).catch(console.error)
+  if (stream) speech.start(stream, voice.unleveledStream).catch(console.error)
 }
 
 function leave(reason = ''): void {
