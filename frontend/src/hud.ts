@@ -1,15 +1,13 @@
 import type {
-  GameView,
-  PeerInfo,
-  PlayerRecap,
-  Recap,
-  VoiceReadings,
+  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, VoiceReadings,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
 import { voiceCues } from './voiceCues.ts'
 
 export interface HudActions {
-  onJoin: (name: string, room: string, saveSpeech: boolean) => void
+  onJoin: (
+    name: string, room: string, saveSpeech: boolean, aiRecap: boolean, geminiAnalysis: boolean,
+  ) => void
   onStart: () => void
   onPlay: () => void
   onCall: () => void
@@ -35,12 +33,25 @@ export const HUD_HTML = `
     <input id="save-speech" type="checkbox" />
     Save a transcript of what I say, for post-game stats. Never the audio.
   </label>
+  <label class="checkbox">
+    <input id="gemini-analysis" type="checkbox" />
+    <span>Allow my speech to be captured and analyzed for real-time AI hints.
+    This also enables the AI box. Google Gemini receives short transcripts and
+    voice measurements from my turns. The server does not save raw audio.
+    Saving transcripts is controlled separately above.</span>
+  </label>
+  <label class="checkbox">
+    <input id="ai-recap" type="checkbox" />
+    Send the finished game, and my saved transcript, to Claude (Anthropic) for
+    an AI summary. Only happens if everyone at the table ticks this.
+  </label>
   <button type="submit" id="join" class="primary">Sit down</button>
   <p class="rules">
     Play 1–3 cards face down, claiming they match the table card, or call the
     last player a liar. Whoever is wrong pulls the trigger. Jokers are always
     honest. Your microphone is live for the whole table, and what you say is
-    sent to the game server to make captions, unless you turn captions off.
+    sent to the game server for captions when enabled or for optional AI hints
+    during your turns.
     Plays and hands are logged on the server after each game.
   </p>
   <p id="join-status" role="status"></p>
@@ -73,12 +84,18 @@ export const HUD_HTML = `
   </div>
   <ul id="recap-highlights"></ul>
   <ul id="recap-tells"></ul>
+  <div id="recap-ai" hidden>
+    <h3>Claude's take</h3>
+    <p id="recap-ai-text"></p>
+  </div>
   <button type="button" id="recap-close">Close</button>
 </section>
 
 <div id="top-bar" hidden>
   <div id="table-chip"></div>
-  <div id="prompt" role="status"></div>
+  <div class="turn-panel">
+    <div id="prompt" role="status"></div>
+  </div>
   <div class="top-controls">
     <button type="button" id="mute" aria-pressed="false" title="Toggle microphone (M)">Mute</button>
     <button type="button" id="captions-toggle" aria-pressed="true" title="Toggle captions and stop sending your speech for them (C)">Captions on</button>
@@ -88,7 +105,15 @@ export const HUD_HTML = `
 
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
-<div id="captions" aria-live="polite"></div>
+<div class="speech-overlay">
+  <div id="captions" aria-live="polite"></div>
+  <aside id="play-reference" role="status" aria-atomic="true" hidden>
+    <strong>AI reference</strong>
+    <div id="reference-label"></div>
+    <p id="reference-reason" hidden></p>
+    <p id="reference-voice" hidden></p>
+  </aside>
+</div>
 
 <div id="actions" hidden>
   <p id="hand-hint">Click cards or press 1–5 · Enter plays · L calls</p>
@@ -108,6 +133,14 @@ const OUTCOME_LABELS: Record<PlayerRecap['outcome'], string> = {
 }
 const CAPTION_SECONDS = 8
 const MAX_CAPTIONS = 4
+const REFERENCE_LABELS: Record<PlayReference['status'], string> = {
+  analyzing: 'Analyzing…',
+  insufficient_evidence: 'Insufficient evidence',
+  unavailable: 'Unavailable',
+  likely_bluff: 'Likely bluff',
+  likely_truthful: 'Likely truthful',
+}
+const VOICE_LABELS = { pitch: 'Pitch', speed: 'Pace', volume: 'Volume', pauses: 'Pauses' }
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -155,6 +188,8 @@ export class Hud {
         this.nameInput.value,
         this.roomInput.value,
         element<HTMLInputElement>('save-speech').checked,
+        element<HTMLInputElement>('ai-recap').checked,
+        element<HTMLInputElement>('gemini-analysis').checked,
       )
     })
     this.startButton.addEventListener('click', actions.onStart)
@@ -169,6 +204,35 @@ export class Hud {
 
   get canPlay(): boolean {
     return !this.playButton.disabled && !this.actions.hidden
+  }
+
+  showPlayReference(visible: boolean, reference: PlayReference | null): void {
+    const hint = element<HTMLDivElement>('play-reference')
+    hint.hidden = !visible
+    const label = reference ? REFERENCE_LABELS[reference.status] : 'Waiting for a play'
+    const reason = reference?.explanation ?? ''
+    const labelNode = element<HTMLElement>('reference-label')
+    const reasonNode = element<HTMLParagraphElement>('reference-reason')
+    if (labelNode.textContent !== label) labelNode.textContent = label
+    if (reasonNode.textContent !== reason) reasonNode.textContent = reason
+    reasonNode.hidden = !reason
+    const voiceNode = element<HTMLParagraphElement>('reference-voice')
+    const comparisons = reference?.voiceComparisons ?? []
+    let voiceText = ''
+    if (reference && reference.status !== 'analyzing') {
+      if (comparisons.length) {
+        const values = comparisons.map(({ metric, value, unit }) =>
+          `${VOICE_LABELS[metric]} ${value > 0 ? '+' : ''}${value} ${unit}`)
+        const cited = reference.modelVoiceMetric
+        voiceText = `Compared with usual: ${values.join(' · ')}.`
+        if (cited) voiceText += ` AI cited ${VOICE_LABELS[cited].toLowerCase()} as context.`
+        else if (reference.status !== 'unavailable') voiceText += ' AI cited no voice change.'
+      } else {
+        voiceText = 'No calibrated voice comparison for this play.'
+      }
+    }
+    if (voiceNode.textContent !== voiceText) voiceNode.textContent = voiceText
+    voiceNode.hidden = !voiceText
   }
 
   get canCall(): boolean {
@@ -418,7 +482,21 @@ export class Hud {
         return item
       }),
     )
+    this.renderAiSummary(recap.ai)
     this.shownRecapId = recap.id
+  }
+
+  private renderAiSummary(summary: AiSummary | null): void {
+    const box = element('recap-ai')
+    box.hidden = !summary
+    if (!summary) return
+    box.dataset.status = summary.status
+    element('recap-ai-text').textContent = {
+      pending: 'Claude is reading the game…',
+      ready: summary.text ?? '',
+      failed: `No summary: ${summary.text ?? 'something went wrong'}.`,
+      off: 'No summary: not everyone at the table opted in.',
+    }[summary.status]
   }
 
   private closeRecap(): void {

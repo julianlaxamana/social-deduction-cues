@@ -47,6 +47,12 @@ export interface PlayerRecap extends PeerInfo {
   pulls: number
 }
 
+export interface AiSummary {
+  /** `off` means not everyone at the table opted in. */
+  status: 'pending' | 'ready' | 'failed' | 'off'
+  text?: string
+}
+
 export interface Recap {
   id: string
   rounds: number
@@ -54,15 +60,28 @@ export interface Recap {
   players: PlayerRecap[]
   highlights: { title: string; text: string }[]
   tells: string[]
+  ai: AiSummary | null
 }
 
 export interface RoomState {
   type: 'state'
   version: number
   players: PeerInfo[]
+  gameId: string | null
   game: GameView | null
   secondsLeft: number | null
+  playReference: PlayReference | null
   recap: Recap | null
+}
+
+export interface PlayReference {
+  gameId: string
+  round: number
+  playSeq: number
+  status: 'analyzing' | 'insufficient_evidence' | 'unavailable' | 'likely_bluff' | 'likely_truthful'
+  explanation?: string
+  voiceComparisons?: { metric: VoiceFeature; value: number; unit: string }[]
+  modelVoiceMetric?: VoiceFeature | null
 }
 
 /** One measurement of an utterance, compared with the speaker's usual voice. */
@@ -107,6 +126,8 @@ export type ClientMessage =
   | { type: 'call' }
   /** `volume` is how loudly the player spoke in dBFS, if it could be measured. */
   | { type: 'speech-end'; volume: number | null }
+  | { type: 'caption-preference'; enabled: boolean }
+  | { type: 'speech-start'; gameId: string; round: number; previousPlaySeq: number | null }
 
 export const REVOLVER_CHAMBERS = 6
 export const RANK_NAMES: Record<Rank, string> = {

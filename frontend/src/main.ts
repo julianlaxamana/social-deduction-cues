@@ -3,7 +3,7 @@ import { resumeAudio } from './audio.ts'
 import { SpeechCapture } from './captions.ts'
 import { RoomConnection } from './connection.ts'
 import { HUD_HTML, Hud } from './hud.ts'
-import type { RoomState, ServerMessage } from './protocol.ts'
+import type { PlayReference, RoomState, ServerMessage } from './protocol.ts'
 import { BarScene } from './scene/scene.ts'
 import { VoiceChat } from './voice.ts'
 
@@ -18,6 +18,7 @@ let latest: RoomState | null = null
 let muted = false
 let hasMicrophone = false
 let captionsEnabled = true
+let geminiAnalysis = false
 
 const voice = new VoiceChat({
   onConnectionsChanged: render,
@@ -28,6 +29,16 @@ const voice = new VoiceChat({
 })
 
 const speech = new SpeechCapture({
+  onSpeechStart() {
+    const game = latest?.game
+    if (!geminiAnalysis || !latest?.gameId || game?.currentPlayerId !== selfId) return
+    connection?.send({
+      type: 'speech-start',
+      gameId: latest.gameId,
+      round: game.round,
+      previousPlaySeq: game.lastPlay?.seq ?? null,
+    })
+  },
   onAudio: (pcm) => connection?.sendBinary(pcm),
   onSpeechEnd: (volume) => connection?.send({ type: 'speech-end', volume }),
 })
@@ -54,7 +65,18 @@ function render(): void {
   } else {
     hud.showLobby(roomName, selfId, latest.players, (id) => voice.connectionState(id))
   }
+  const reference = latest.playReference
+  hud.showPlayReference(geminiAnalysis && !!latest.game && latest.game.phase !== 'over',
+    reference && isCurrentReference(reference) ? reference : null)
   hud.showRecap(latest.recap, selfId)
+}
+
+function isCurrentReference(reference: PlayReference): boolean {
+  const game = latest?.game
+  return latest?.gameId === reference.gameId &&
+    game?.phase === 'playing' &&
+    game.round === reference.round &&
+    game.lastPlay?.seq === reference.playSeq
 }
 
 function handleMessage(message: ServerMessage): void {
@@ -73,6 +95,7 @@ function handleMessage(message: ServerMessage): void {
       // A newer state may already have arrived; never step backwards.
       if (latest && message.version < latest.version) return
       latest = message
+      updateSpeechCapture()
       scene.sync(selfId, message.players, message.game)
       render()
       break
@@ -83,6 +106,8 @@ async function join(
   name: string,
   room: string,
   saveSpeech: boolean,
+  aiRecap: boolean,
+  useGeminiAnalysis: boolean,
 ): Promise<void> {
   resumeAudio()
   hud.setJoining(true)
@@ -93,12 +118,14 @@ async function join(
     hud.showToast("No microphone: you can listen, but nobody will hear you.", 6000)
   }
   roomName = room
-  connection = new RoomConnection(room, name, saveSpeech, {
+  geminiAnalysis = useGeminiAnalysis
+  connection = new RoomConnection(room, name, saveSpeech, aiRecap, geminiAnalysis, captionsEnabled, {
     onMessage: handleMessage,
     onClosed: (reason) => leave(reason),
   })
   voice.setSender((message) => connection?.send(message))
   hud.showCaptionsEnabled(captionsEnabled)
+  updateSpeechCapture()
   const stream = voice.microphoneStream
   // Captions are a bonus: the game and voice chat carry on without them.
   if (stream) speech.start(stream, voice.unleveledStream).catch(console.error)
@@ -108,6 +135,7 @@ function leave(reason = ''): void {
   connection?.close()
   connection = null
   latest = null
+  hud.showPlayReference(false, null)
   selfId = ''
   speech.stop()
   voice.stop()
@@ -117,6 +145,7 @@ function leave(reason = ''): void {
 
 function playSelected(): void {
   if (!hud.canPlay) return
+  if (geminiAnalysis) speech.finishForPlay()
   connection?.send({ type: 'play', cards: scene.selectedCardIds() })
 }
 
@@ -124,6 +153,7 @@ function toggleMute(): void {
   if (!hasMicrophone) return
   muted = !muted
   voice.setMuted(muted)
+  updateSpeechCapture()
   hud.showMuted(muted, hasMicrophone)
 }
 
@@ -132,9 +162,16 @@ setInterval(() => {
 }, 100)
 
 function toggleCaptions(): void {
+  speech.finishForPlay()
   captionsEnabled = !captionsEnabled
-  speech.enabled = captionsEnabled
+  connection?.send({ type: 'caption-preference', enabled: captionsEnabled })
+  updateSpeechCapture()
   hud.showCaptionsEnabled(captionsEnabled)
+}
+
+function updateSpeechCapture(): void {
+  const myTurn = latest?.game?.currentPlayerId === selfId
+  speech.enabled = !muted && (captionsEnabled || (geminiAnalysis && myTurn))
 }
 
 addEventListener('keydown', (event) => {

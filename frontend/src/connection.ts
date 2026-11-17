@@ -14,10 +14,19 @@ export class RoomConnection {
     room: string,
     name: string,
     saveSpeech: boolean,
+    aiRecap: boolean,
+    geminiAnalysis: boolean,
+    captionsEnabled: boolean,
     events: ConnectionEvents,
   ) {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-    const query = new URLSearchParams({ name, save_speech: String(saveSpeech) })
+    const query = new URLSearchParams({
+      name,
+      save_speech: String(saveSpeech),
+      ai_recap: String(aiRecap),
+      gemini_analysis: String(geminiAnalysis),
+      captions_enabled: String(captionsEnabled),
+    })
     this.socket = new WebSocket(
       `${scheme}://${location.host}/ws/${encodeURIComponent(room)}?${query}`,
     )
