@@ -9,7 +9,7 @@ import ai_summary
 import game
 import game_log
 import main
-from ai_summary import SummaryUnavailable, game_record, summarize
+from ai_summary import SummaryUnavailable, game_record, summarize, summary_input
 from game import Phase
 
 EVENTS = [
@@ -74,7 +74,9 @@ def test_summary_runs_claude_with_no_tools_and_the_game_on_stdin(fake_claude):
     call = last_call()
     assert call["argv"][call["argv"].index("--tools") + 1] == ""
     assert "-p" in call["argv"]
-    assert call["stdin"] == game_record(EVENTS)
+    assert call["stdin"] == summary_input(EVENTS)
+    assert call["stdin"].startswith(game_record(EVENTS))
+    assert "\nAnalysis:\n" in call["stdin"]
 
 
 def test_signed_out_claude_gives_a_clear_reason(fake_claude):

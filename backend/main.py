@@ -19,7 +19,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from ai_summary import SummaryUnavailable, summarize
 from captions import BYTES_PER_SECOND, Transcription, load_model, transcribe
-from game import Game, IllegalMove, Phase
+from game import Game, IllegalMove, Phase, Rules
 from game_log import GameLog
 from gemini_judgment import insufficient, judge_play
 from recap import build_recap
@@ -113,6 +113,8 @@ class Room:
     # What the table may see of the last finished round. Kept after the game
     # ends, until the next one starts.
     round_transcript: dict | None = None
+    # Set by the host between games.
+    rules: Rules = field(default_factory=Rules)
     # Lets clients discard a state update that overtook a newer one.
     version: int = 0
 
@@ -143,8 +145,19 @@ async def broadcast(room: Room, message: dict, exclude: Peer) -> None:
     await asyncio.gather(*(send(peer, message) for peer in others))
 
 
+def host_id(room: Room) -> str | None:
+    """The host is whoever has been at the table longest."""
+    return next(iter(room.peers), None)
+
+
+def phase_seconds(room: Room) -> float:
+    if room.game.phase is Phase.PLAYING and room.game.rules.turn_seconds:
+        return room.game.rules.turn_seconds
+    return PHASE_SECONDS[room.game.phase]
+
+
 async def run_phase_timer(room: Room) -> None:
-    await asyncio.sleep(PHASE_SECONDS[room.game.phase])
+    await asyncio.sleep(phase_seconds(room))
     # This task is finishing, so sync_room must not cancel it.
     room.timer = None
     if room.game.phase is Phase.OVER:
@@ -199,7 +212,7 @@ async def sync_room(room: Room) -> None:
         room.timer.cancel()
         room.timer = None
     if room.game:
-        room.deadline = asyncio.get_running_loop().time() + PHASE_SECONDS[room.game.phase]
+        room.deadline = asyncio.get_running_loop().time() + phase_seconds(room)
         room.timer = asyncio.create_task(run_phase_timer(room))
         if room.game.phase is Phase.OVER:
             room.recap = build_recap(room.log.events)
@@ -227,6 +240,8 @@ async def send_state(room: Room) -> None:
                     ),
                     "playReference": room.play_reference if peer.gemini_analysis and current_reference(room) else None,
                     "recap": room.recap and {**room.recap, "ai": room.ai_summary},
+                    "hostId": host_id(room),
+                    "rules": room.rules.to_dict(PHASE_SECONDS[Phase.PLAYING]),
                     "roundTranscript": room.round_transcript,
                 },
             )
@@ -245,6 +260,7 @@ async def handle_game_action(room: Room, peer: Peer, message: dict) -> None:
                     raise IllegalMove(
                         f"Need at least {MIN_PLAYERS_TO_START} players to start"
                     )
+                room.rules.check(len(room.peers))
                 room.recap = None
                 room.play_reference = None
                 room.round_transcript = None
@@ -254,7 +270,14 @@ async def handle_game_action(room: Room, peer: Peer, message: dict) -> None:
                 room.game = Game(
                     [(p.id, p.name) for p in room.peers.values()],
                     on_event=room.log.write,
+                    rules=room.rules,
                 )
+            case "rules":
+                if peer.id != host_id(room):
+                    raise IllegalMove("Only the host can change the rules")
+                if room.game:
+                    raise IllegalMove("The rules can change once this game is over")
+                room.rules = Rules.from_dict(message.get("rules"), room.rules)
             case "play" if room.game:
                 previous_seq = room.game.play_seq
                 room.game.play(peer.id, message.get("cards"))

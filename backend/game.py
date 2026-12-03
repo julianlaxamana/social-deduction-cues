@@ -9,15 +9,75 @@ Everything secret lives here, and `view_for` decides what each player may see.
 
 import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import StrEnum
 
 TABLE_RANKS = ("Q", "K", "A")
 JOKER = "J"
-DECK = TABLE_RANKS * 6 + (JOKER,) * 2
+COPIES_PER_RANK = 6
+DECK = TABLE_RANKS * COPIES_PER_RANK + (JOKER,) * 2
 HAND_SIZE = 5
 MAX_CARDS_PER_PLAY = 3
 CHAMBERS = 6
+
+
+@dataclass(frozen=True)
+class Rules:
+    """What the host can change before a game. The defaults are the usual game."""
+
+    # Loaded chambers in each player's revolver.
+    bullets: int = 1
+    # Spin before every pull: the odds stay the same instead of getting worse.
+    spin: bool = False
+    hand_size: int = HAND_SIZE
+    jokers: int = 2
+    # None uses the server's default turn length.
+    turn_seconds: int | None = None
+
+    # Inclusive limits for each number.
+    LIMITS = {
+        "bullets": (1, CHAMBERS - 1),
+        "hand_size": (2, 6),
+        "jokers": (0, 4),
+        "turn_seconds": (10, 120),
+    }
+    # Names the client uses.
+    KEYS = {"handSize": "hand_size", "turnSeconds": "turn_seconds"}
+
+    @classmethod
+    def from_dict(cls, data: object, base: "Rules | None" = None) -> "Rules":
+        """Applies a client's changes, ignoring anything malformed or unknown."""
+        values = {f.name: getattr(base or cls(), f.name) for f in fields(cls)}
+        if isinstance(data, dict):
+            for key, value in data.items():
+                name = cls.KEYS.get(key, key)
+                if name == "spin" and isinstance(value, bool):
+                    values["spin"] = value
+                elif name in cls.LIMITS and type(value) is int:
+                    low, high = cls.LIMITS[name]
+                    values[name] = min(max(value, low), high)
+        return cls(**values)
+
+    def to_dict(self, default_turn_seconds: float | None = None) -> dict:
+        return {
+            "bullets": self.bullets,
+            "spin": self.spin,
+            "handSize": self.hand_size,
+            "jokers": self.jokers,
+            "turnSeconds": self.turn_seconds or default_turn_seconds,
+        }
+
+    def deck(self) -> tuple[str, ...]:
+        return TABLE_RANKS * COPIES_PER_RANK + (JOKER,) * self.jokers
+
+    def check(self, player_count: int) -> None:
+        """Refuses rules that can't deal everyone a hand."""
+        needed = player_count * self.hand_size
+        if needed > len(self.deck()):
+            raise IllegalMove(
+                f"Not enough cards to deal {self.hand_size} each to {player_count} players: "
+                "lower the hand size or add jokers"
+            )
 
 
 class Phase(StrEnum):
@@ -42,10 +102,20 @@ class Card:
 class Player:
     id: str
     name: str
-    bullet: int
+    # Which chambers are loaded. Pull n (from 0) fires if chamber n is loaded.
+    chambers: frozenset[int]
     hand: list[Card]
     shots: int = 0
     alive: bool = True
+
+    @property
+    def bullet(self) -> int:
+        """The first loaded chamber."""
+        return min(self.chambers)
+
+    @bullet.setter
+    def bullet(self, chamber: int) -> None:
+        self.chambers = frozenset({chamber})
 
 
 @dataclass(frozen=True)
@@ -76,14 +146,18 @@ class Game:
         players: list[tuple[str, str]],
         rng: random.Random | None = None,
         on_event: Callable[..., None] | None = None,
+        rules: Rules | None = None,
     ) -> None:
+        self.rules = rules or Rules()
+        self.rules.check(len(players))
         # Called with an event name and its details whenever something happens.
         self.on_event = on_event or (lambda event, **fields: None)
         self.auto_move = False
         # Card shuffles and bullets are the stakes, so use an unguessable source.
         self.rng = rng or random.SystemRandom()
+        bullets = min(self.rules.bullets, CHAMBERS)
         self.players = [
-            Player(id, name, self.rng.randrange(CHAMBERS), [])
+            Player(id, name, frozenset(self.rng.sample(range(CHAMBERS), bullets)), [])
             for id, name in players
         ]
         self.round = 0
@@ -92,6 +166,7 @@ class Game:
         self.on_event(
             "game-start",
             players=[{"id": player.id, "name": player.name} for player in self.players],
+            rules=self.rules.to_dict(),
         )
         self._start_round(0)
 
@@ -247,6 +322,8 @@ class Game:
             "shot": self.shot
             and {"playerId": self.shot.player_id, "fired": self.shot.fired},
             "winnerId": self.winner_id,
+            # How many chambers are loaded is public; which ones never is.
+            "revolver": {"loaded": self.rules.bullets, "spin": self.rules.spin},
         }
 
     def _is_lie(self, play: Play) -> bool:
@@ -268,11 +345,11 @@ class Game:
         self.shot: Shot | None = None
         self.phase = Phase.PLAYING
 
-        ranks = list(DECK)
+        ranks = list(self.rules.deck())
         self.rng.shuffle(ranks)
         deck = iter(Card(id, rank) for id, rank in enumerate(ranks))
         for player in self.players:
-            player.hand = [next(deck) for _ in range(HAND_SIZE)] if player.alive else []
+            player.hand = [next(deck) for _ in range(self.rules.hand_size)] if player.alive else []
         self.on_event(
             "round-start",
             round=self.round,
@@ -299,7 +376,11 @@ class Game:
 
     def _pull_trigger(self) -> None:
         loser = self.players[self._player_index(self.reveal.loser_id)]
-        fired = loser.shots == loser.bullet
+        if self.rules.spin:
+            # A fresh spin: any chamber could be next.
+            fired = self.rng.randrange(CHAMBERS) in loser.chambers
+        else:
+            fired = loser.shots % CHAMBERS in loser.chambers
         loser.shots += 1
         if fired:
             loser.alive = False

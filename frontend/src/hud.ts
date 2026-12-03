@@ -1,5 +1,5 @@
 import type {
-  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap,
+  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, Rules,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
 import { GameReview, REVIEW_HTML } from './review.ts'
@@ -10,6 +10,8 @@ export interface HudActions {
   /** Any setting changed. Settings are saved and applied by the caller. */
   onSettingsChanged: (settings: Settings) => void
   onStart: () => void
+  /** The host changed a table rule. */
+  onRules: (rules: Partial<Rules>) => void
   onPlay: () => void
   onCall: () => void
   onToggleMute: () => void
@@ -122,8 +124,8 @@ export const HUD_HTML = `
         <input id="ai-recap" type="checkbox" />
         <span>
           <strong>Claude recap <em>Anthropic</em></strong>
-          <small>The finished game and my saved transcript go to Claude for a summary.
-          Only if everyone at the table ticks this.</small>
+          <small>The finished game, my saved transcript and how my voice changed go to
+          Claude for a summary. Only if everyone at the table ticks this.</small>
         </span>
       </label>
     </fieldset>
@@ -142,6 +144,44 @@ export const HUD_HTML = `
     <p id="lobby-count" class="tagline"></p>
   </header>
   <ul id="lobby-players"></ul>
+  <section class="lobby-rules" aria-labelledby="rules-title">
+    <h3 class="section-title" id="rules-title">Table rules <span id="rules-owner"></span></h3>
+    <div class="rule-row">
+      <span class="rule-label" id="bullets-label">Bullets in the gun</span>
+      <div class="stepper" id="rule-bullets" role="radiogroup" aria-labelledby="bullets-label">
+        ${[1, 2, 3, 4, 5].map((n) =>
+          `<button type="button" role="radio" data-bullets="${n}" aria-checked="false">${n}</button>`).join('')}
+      </div>
+    </div>
+    <label class="option compact">
+      <input id="rule-spin" type="checkbox" />
+      <span>
+        <strong>Spin before every pull</strong>
+        <small>The odds stay the same, instead of getting worse with each pull.</small>
+      </span>
+    </label>
+    <div class="rule-grid">
+      <label class="field">
+        <span>Turn time</span>
+        <select id="rule-turn">
+          ${[15, 20, 30, 45, 60, 90, 120].map((s) => `<option value="${s}">${s} seconds</option>`).join('')}
+        </select>
+      </label>
+      <label class="field">
+        <span>Cards each</span>
+        <select id="rule-hand">
+          ${[2, 3, 4, 5, 6].map((n) => `<option value="${n}">${n}</option>`).join('')}
+        </select>
+      </label>
+      <label class="field">
+        <span>Jokers</span>
+        <select id="rule-jokers">
+          ${[0, 1, 2, 3, 4].map((n) => `<option value="${n}">${n}</option>`).join('')}
+        </select>
+      </label>
+    </div>
+    <p id="rules-odds" class="field-hint"></p>
+  </section>
   <p id="lobby-hint"></p>
   <button type="button" id="start" class="primary">Deal</button>
 </section>
@@ -285,6 +325,8 @@ export class Hud {
   /** True from sitting down until leaving: some settings only apply when joining. */
   private seated = false
   private settingsOpener: HTMLElement | null = null
+  /** Only the host may change the table rules. */
+  private rulesLocked = true
 
   private deadline = 0
   private promptText = ''
@@ -319,6 +361,18 @@ export class Hud {
       if (event.key === 'Escape' && this.settingsOpen) this.closeSettings()
     })
     this.startButton.addEventListener('click', actions.onStart)
+    element('rule-bullets').addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLElement>('[data-bullets]')
+      if (button && !this.rulesLocked) actions.onRules({ bullets: Number(button.dataset.bullets) })
+    })
+    element('rule-spin').addEventListener('change', (event) =>
+      actions.onRules({ spin: (event.target as HTMLInputElement).checked }))
+    const number = (id: string, key: 'turnSeconds' | 'handSize' | 'jokers') =>
+      element(id).addEventListener('change', (event) =>
+        actions.onRules({ [key]: Number((event.target as HTMLSelectElement).value) }))
+    number('rule-turn', 'turnSeconds')
+    number('rule-hand', 'handSize')
+    number('rule-jokers', 'jokers')
     this.playButton.addEventListener('click', actions.onPlay)
     this.callButton.addEventListener('click', actions.onCall)
     this.muteButton.addEventListener('click', actions.onToggleMute)
@@ -518,6 +572,8 @@ export class Hud {
     selfId: string,
     players: PeerInfo[],
     voiceState: (playerId: string) => RTCPeerConnectionState | null,
+    hostId: string | null,
+    rules: Rules,
   ): void {
     this.seated = true
     this.joinForm.hidden = true
@@ -553,7 +609,11 @@ export class Hud {
         state.textContent = voice === 'connected' ? 'Voice on' : 'Connecting…'
         state.classList.toggle('good', voice === 'connected')
       }
-      item.append(avatar, name, state)
+      item.append(avatar, name)
+      if (player.id === hostId) item.append(Object.assign(document.createElement('span'), {
+        className: 'pill host', textContent: 'Host',
+      }))
+      item.append(state)
       return item
     })
     for (let seat = players.length; seat < MAX_SEATS; seat++) {
@@ -569,11 +629,41 @@ export class Hud {
       seats.push(item)
     }
     this.lobbyPlayers.replaceChildren(...seats)
+    this.renderRules(rules, hostId === selfId, players.find((p) => p.id === hostId)?.name ?? '')
     const enough = players.length >= 2
     this.startButton.disabled = !enough
     this.lobbyHint.textContent = enough
       ? 'Anyone can deal once everyone has sat down.'
       : 'Waiting for at least one more player. Share the table name.'
+  }
+
+  private renderRules(rules: Rules, isHost: boolean, hostName: string): void {
+    this.rulesLocked = !isHost
+    element('rules-owner').textContent = isHost ? 'you are the host' : hostName ? `set by ${hostName}` : ''
+    for (const button of element('rule-bullets').querySelectorAll<HTMLButtonElement>('[data-bullets]')) {
+      button.setAttribute('aria-checked', String(Number(button.dataset.bullets) === rules.bullets))
+      button.disabled = !isHost
+    }
+    const spin = element<HTMLInputElement>('rule-spin')
+    spin.checked = rules.spin
+    spin.disabled = !isHost
+    const selects: [string, number][] = [
+      ['rule-turn', rules.turnSeconds], ['rule-hand', rules.handSize], ['rule-jokers', rules.jokers],
+    ]
+    for (const [id, value] of selects) {
+      const select = element<HTMLSelectElement>(id)
+      // A value the host typed in some other way still shows.
+      if (![...select.options].some((option) => option.value === String(value))) {
+        select.append(new Option(id === 'rule-turn' ? `${value} seconds` : String(value), String(value)))
+      }
+      select.value = String(value)
+      select.disabled = !isHost
+    }
+    const bullets = `${rules.bullets} ${rules.bullets === 1 ? 'bullet' : 'bullets'}`
+    element('rules-odds').textContent = (rules.spin
+      ? `${bullets}: a ${rules.bullets} in 6 chance on every pull.`
+      : `${bullets}: ${rules.bullets} in 6 on the first pull, and worse with each one after.`) +
+      (isHost ? '' : ' Only the host can change these.')
   }
 
   showGame(selfId: string, game: GameView, secondsLeft: number): void {
@@ -615,8 +705,12 @@ export class Hud {
       }
       case 'roulette': {
         const loser = game.players.find((p) => p.id === game.reveal!.loserId)
-        const odds = REVOLVER_CHAMBERS - (loser?.shots ?? 0)
-        this.banner.textContent = `${name(loser?.id)} — 1 in ${odds}`
+        const { loaded, spin } = game.revolver ?? { loaded: 1, spin: false }
+        // Without a spin, every empty chamber already pulled is one fewer left.
+        const left = spin ? REVOLVER_CHAMBERS : REVOLVER_CHAMBERS - (loser?.shots ?? 0)
+        this.banner.textContent = loaded >= left
+          ? `${name(loser?.id)} — no empty chambers left`
+          : `${name(loser?.id)} — ${loaded} in ${left}`
         this.promptText = `${name(loser?.id)} must pull the trigger.`
         break
       }

@@ -569,6 +569,97 @@ li.empty .avatar {
   text-align: center;
 }
 
+/* Table rules, set by the host */
+#lobby {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.lobby-rules {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.lobby-rules .section-title {
+  margin: 0;
+}
+
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rule-label {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.stepper {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.stepper button {
+  width: 40px;
+  padding: 6px 0;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.stepper button:first-child {
+  border-left: 0;
+}
+
+.stepper button[aria-checked='true'] {
+  color: #1a1006;
+  background: var(--gold);
+}
+
+.stepper button:disabled {
+  opacity: 1;
+}
+
+.stepper button:disabled:not([aria-checked='true']) {
+  color: var(--faint);
+}
+
+label.option.compact {
+  padding: 8px 12px;
+}
+
+.rule-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 10px;
+}
+
+.rule-grid select {
+  width: 100%;
+  padding: 8px 10px;
+}
+
+.lobby-rules select:disabled {
+  opacity: 0.8;
+}
+
+#rules-odds {
+  margin: 0;
+}
+
+.pill.host {
+  border-color: rgba(224, 173, 82, 0.6);
+  color: var(--gold);
+  background: rgba(224, 173, 82, 0.1);
+}
+
 /* The end-of-game review */
 
 #recap {

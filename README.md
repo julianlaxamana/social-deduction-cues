@@ -16,6 +16,13 @@ their own revolver at their head and pulls the trigger. It has one bullet in six
 chambers and keeps its position between rounds, so the odds get worse with every
 pull. The last player alive wins.
 
+The first player at a table is the host (the next one takes over if they
+leave). Between games the host can change the **Table rules** in the lobby:
+1–5 bullets in each gun, spinning the cylinder before every pull (the odds then
+stay the same instead of getting worse), turn time, cards per hand and jokers in
+the deck. Everyone sees the rules; a hand size the deck can't deal to everyone
+is refused when dealing.
+
 Turns last 30 seconds, after which a random card is played for you. If everyone
 else is out of cards you must call. Leaving the table forfeits the game.
 
@@ -226,7 +233,10 @@ the box, nothing is sent.
 into the Claude Code CLI (`claude -p`) with every tool turned off, so Claude can
 only read the game and reply with text. What it sees is everything in the game
 log: all hands, every play, and the saved words of players who opted in to
-saving speech. This goes to Anthropic, and each summary uses some of the host's
+saving speech, each with a note on how it compared with their usual voice. It
+also gets what the game review found: the plays with warning signs and whether
+they were lies, how often each player's signs matched their lies, and timing
+patterns. It's told these are hints from one game, not proof. This goes to Anthropic, and each summary uses some of the host's
 Claude usage.
 
 To turn it on, the person running the server needs

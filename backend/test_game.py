@@ -271,3 +271,64 @@ def test_view_only_offers_actions_to_the_current_player():
     assert game.view_for("p1")["canCall"] is True
     assert game.view_for("p0")["canCall"] is False
     assert game.view_for("p2")["canCall"] is False
+
+
+from game import Rules
+
+
+def test_rules_from_a_client_are_clamped_and_malformed_values_ignored():
+    rules = Rules.from_dict({"bullets": 9, "handSize": 1, "jokers": True, "spin": "yes", "x": 1})
+    assert (rules.bullets, rules.hand_size, rules.jokers, rules.spin) == (5, 2, 2, False)
+    changed = Rules.from_dict({"spin": True, "turnSeconds": 45}, rules)
+    assert changed.bullets == 5 and changed.spin and changed.turn_seconds == 45
+    assert Rules.from_dict("nonsense") == Rules()
+
+
+def test_more_bullets_load_more_chambers():
+    game = Game([("a", "A"), ("b", "B")], random.Random(1), rules=Rules(bullets=3))
+    assert all(len(player.chambers) == 3 for player in game.players)
+    assert all(chamber < CHAMBERS for player in game.players for chamber in player.chambers)
+
+
+def test_without_a_spin_the_revolver_fires_on_the_first_loaded_chamber():
+    game = Game([("a", "A"), ("b", "B")], random.Random(1), rules=Rules(bullets=2))
+    loser = game.players[0]
+    loser.chambers = frozenset({2, 4})
+    for pull in range(3):
+        loser.alive = True
+        game.reveal = type("R", (), {"loser_id": "a"})()
+        game._pull_trigger()
+        assert game.shot.fired is (pull == 2)
+
+
+def test_a_spin_gives_the_same_odds_every_pull():
+    rng = random.Random(4)
+    game = Game([("a", "A"), ("b", "B")], rng, rules=Rules(bullets=3, spin=True))
+    game.players[0].chambers = frozenset({0, 1, 2})
+    fired = 0
+    for _ in range(600):
+        game.players[0].alive = True
+        game.reveal = type("R", (), {"loser_id": "a"})()
+        game._pull_trigger()
+        fired += game.shot.fired
+    assert 240 < fired < 360  # about half
+
+
+def test_hand_size_and_jokers_change_the_deal():
+    game = Game([("a", "A"), ("b", "B")], random.Random(2), rules=Rules(hand_size=3, jokers=0))
+    assert all(len(player.hand) == 3 for player in game.players)
+    assert all(card.rank != JOKER for player in game.players for card in player.hand)
+
+
+def test_rules_that_cannot_deal_everyone_are_refused():
+    players = [(str(i), str(i)) for i in range(4)]
+    with pytest.raises(IllegalMove, match="Not enough cards"):
+        Game(players, random.Random(1), rules=Rules(hand_size=6, jokers=0))
+
+
+def test_the_game_log_records_the_rules():
+    events = []
+    Game([("a", "A"), ("b", "B")], random.Random(1),
+         on_event=lambda event, **f: events.append((event, f)), rules=Rules(bullets=2, spin=True))
+    start = next(f for event, f in events if event == "game-start")
+    assert start["rules"]["bullets"] == 2 and start["rules"]["spin"] is True

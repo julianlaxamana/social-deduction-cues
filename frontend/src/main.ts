@@ -53,6 +53,7 @@ const hud = new Hud({
   onJoin: join,
   onSettingsChanged: applySettings,
   onStart: () => connection?.send({ type: 'start' }),
+  onRules: (rules) => connection?.send({ type: 'rules', rules }),
   onPlay: playSelected,
   onCall: () => connection?.send({ type: 'call' }),
   onToggleMute: toggleMute,
@@ -72,7 +73,9 @@ function render(): void {
   if (latest.game) {
     hud.showGame(selfId, latest.game, latest.secondsLeft ?? 0)
   } else {
-    hud.showLobby(roomName, selfId, latest.players, (id) => voice.connectionState(id))
+    hud.showLobby(
+      roomName, selfId, latest.players, (id) => voice.connectionState(id), latest.hostId, latest.rules,
+    )
   }
   const reference = latest.playReference
   hud.showPlayReference(geminiAnalysis && !!latest.game && latest.game.phase !== 'over',

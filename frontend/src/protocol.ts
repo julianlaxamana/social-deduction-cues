@@ -35,6 +35,17 @@ export interface GameView {
   } | null
   shot: { playerId: string; fired: boolean } | null
   winnerId: string | null
+  /** How many chambers are loaded, and whether it is spun before each pull. */
+  revolver: { loaded: number; spin: boolean }
+}
+
+/** What the host can change between games. */
+export interface Rules {
+  bullets: number
+  spin: boolean
+  handSize: number
+  jokers: number
+  turnSeconds: number
 }
 
 export interface PlayerRecap extends PeerInfo {
@@ -151,6 +162,9 @@ export interface RoomState {
   recap: Recap | null
   /** The last finished round, as the whole table saw and heard it. */
   roundTranscript: RoundTranscript | null
+  /** Whoever has been at the table longest; only they can change the rules. */
+  hostId: string | null
+  rules: Rules
 }
 
 export interface RoundTranscriptLine {
@@ -219,6 +233,7 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'play'; cards: number[] }
   | { type: 'call' }
+  | { type: 'rules'; rules: Partial<Rules> }
   /** `volume` is how loudly the player spoke in dBFS, if it could be measured. */
   | { type: 'speech-end'; volume: number | null }
   | { type: 'caption-preference'; enabled: boolean }
