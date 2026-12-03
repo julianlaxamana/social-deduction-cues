@@ -1,8 +1,7 @@
 import type {
-  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, VoiceReadings,
+  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
-import { voiceCues } from './voiceCues.ts'
 
 export interface HudActions {
   onJoin: (
@@ -98,6 +97,7 @@ export const HUD_HTML = `
   </div>
   <div class="top-controls">
     <button type="button" id="mute" aria-pressed="false" title="Toggle microphone (M)">Mute</button>
+    <button type="button" id="talk-toggle" aria-pressed="false" title="Show or hide the transcript and voice charts (T)">Talk</button>
     <button type="button" id="captions-toggle" aria-pressed="true" title="Toggle captions and stop sending your speech for them (C)">Captions on</button>
     <button type="button" id="leave">Leave</button>
   </div>
@@ -106,7 +106,6 @@ export const HUD_HTML = `
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
 <div class="speech-overlay">
-  <div id="captions" aria-live="polite"></div>
   <aside id="play-reference" role="status" aria-atomic="true" hidden>
     <strong>AI reference</strong>
     <div id="reference-label"></div>
@@ -116,7 +115,7 @@ export const HUD_HTML = `
 </div>
 
 <div id="actions" hidden>
-  <p id="hand-hint">Click cards or press 1–5 · Enter plays · L calls</p>
+  <p id="hand-hint">Click cards or press 1–5 · Enter plays · L calls · T talk</p>
   <button type="button" id="play" class="primary">Play</button>
   <button type="button" id="call" class="danger">Liar!</button>
 </div>
@@ -131,8 +130,6 @@ const OUTCOME_LABELS: Record<PlayerRecap['outcome'], string> = {
   left: 'Left',
   survived: 'Survived',
 }
-const CAPTION_SECONDS = 8
-const MAX_CAPTIONS = 4
 const REFERENCE_LABELS: Record<PlayReference['status'], string> = {
   analyzing: 'Analyzing…',
   insufficient_evidence: 'Insufficient evidence',
@@ -168,7 +165,6 @@ export class Hud {
   private readonly playButton = element<HTMLButtonElement>('play')
   private readonly callButton = element<HTMLButtonElement>('call')
   private readonly toast = element<HTMLParagraphElement>('toast')
-  private readonly captions = element<HTMLDivElement>('captions')
   private readonly recap = element<HTMLElement>('recap')
   private closedRecapId = ''
   private shownRecapId = ''
@@ -256,7 +252,6 @@ export class Hud {
     this.flash.className = ''
     this.previous = null
     this.recap.hidden = true
-    this.clearCaptions()
   }
 
   showMuted(muted: boolean, hasMicrophone: boolean): void {
@@ -274,25 +269,6 @@ export class Hud {
   showCaptionsEnabled(enabled: boolean): void {
     this.captionsButton.textContent = enabled ? 'Captions on' : 'Captions off'
     this.captionsButton.setAttribute('aria-pressed', String(enabled))
-    if (!enabled) this.clearCaptions()
-  }
-
-  addCaption(name: string, text: string, voice: VoiceReadings): void {
-    const line = document.createElement('p')
-    const speaker = document.createElement('strong')
-    speaker.textContent = `${name}: `
-    line.append(speaker, text)
-    const cues = voiceCues(name, voice)
-    if (cues) line.append(' ', cues)
-    this.captions.append(line)
-    while (this.captions.childElementCount > MAX_CAPTIONS) {
-      this.captions.firstElementChild?.remove()
-    }
-    setTimeout(() => line.remove(), CAPTION_SECONDS * 1000)
-  }
-
-  private clearCaptions(): void {
-    this.captions.replaceChildren()
   }
 
   showToast(message: string, duration = 3500): void {
