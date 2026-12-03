@@ -1,4 +1,10 @@
 let context: AudioContext | null = null
+let effectsVolume = 1
+
+/** 0–1, applied to every game sound. */
+export function setEffectsVolume(volume: number): void {
+  effectsVolume = Math.min(1, Math.max(0, volume))
+}
 
 /** The shared audio context. Browsers keep it silent until `resumeAudio`. */
 export function audioContext(): AudioContext {
@@ -29,8 +35,9 @@ function noiseBurst(
   const filter = ctx.createBiquadFilter()
   filter.type = 'lowpass'
   filter.frequency.value = filterHz
+  if (effectsVolume === 0) return
   const gain = ctx.createGain()
-  gain.gain.value = volume
+  gain.gain.value = volume * effectsVolume
   source.connect(filter).connect(gain).connect(ctx.destination)
   source.start(ctx.currentTime + delay)
 }

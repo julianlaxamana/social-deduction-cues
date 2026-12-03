@@ -60,16 +60,19 @@ export class VoiceChat {
   private send: (message: ClientMessage) => void = () => {}
   private microphone: MediaStream | null = null
   private microphoneMeter: LevelMeter | null = null
+  private volume = 1
 
   constructor(events: VoiceEvents) {
     this.events = events
   }
 
   /** Asks for the microphone. Without one, the player can still listen. */
-  async startMicrophone(): Promise<boolean> {
+  async startMicrophone(deviceId = ''): Promise<boolean> {
     try {
       this.microphone = await navigator.mediaDevices.getUserMedia({
         audio: {
+          // `ideal` falls back to another microphone if this one is unplugged.
+          deviceId: deviceId ? { ideal: deviceId } : undefined,
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -98,6 +101,12 @@ export class VoiceChat {
     this.microphoneMeter = null
     for (const track of this.microphone?.getTracks() ?? []) track.stop()
     this.microphone = null
+  }
+
+  /** 0–1, how loud the other players are. */
+  setVolume(volume: number): void {
+    this.volume = Math.min(1, Math.max(0, volume))
+    for (const { audio } of this.peers.values()) audio.volume = this.volume
   }
 
   setMuted(muted: boolean): void {
@@ -154,6 +163,7 @@ export class VoiceChat {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
     const audio = new Audio()
     audio.autoplay = true
+    audio.volume = this.volume
     const peer: Peer = { info, pc, audio, meter: null }
     this.peers.set(info.id, peer)
 

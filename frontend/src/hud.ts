@@ -1,13 +1,15 @@
 import type {
-  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, VoiceReadings,
+  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, RoundTranscript,
+  VoiceReadings,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
+import { listMicrophones, type Settings } from './settings.ts'
 import { voiceCues } from './voiceCues.ts'
 
 export interface HudActions {
-  onJoin: (
-    name: string, room: string, saveSpeech: boolean, aiRecap: boolean, geminiAnalysis: boolean,
-  ) => void
+  onJoin: () => void
+  /** Any setting changed. Settings are saved and applied by the caller. */
+  onSettingsChanged: (settings: Settings) => void
   onStart: () => void
   onPlay: () => void
   onCall: () => void
@@ -18,47 +20,128 @@ export interface HudActions {
 
 export const HUD_HTML = `
 <form id="join-form" class="panel">
-  <h1>Liar's Table</h1>
-  <p class="tagline">Bluff with your voice. Pay with your head.</p>
-  <label>
-    Your name
-    <input id="name" required maxlength="32" autocomplete="nickname" />
-  </label>
-  <label>
-    Table
-    <input id="room" required maxlength="64" pattern="[A-Za-z0-9_\\-]+"
-      title="Letters, numbers, hyphens and underscores" value="lobby" />
-  </label>
-  <label class="checkbox">
-    <input id="save-speech" type="checkbox" />
-    Save a transcript of what I say, for post-game stats. Never the audio.
-  </label>
-  <label class="checkbox">
-    <input id="gemini-analysis" type="checkbox" />
-    <span>Allow my speech to be captured and analyzed for real-time AI hints.
-    This also enables the AI box. Google Gemini receives short transcripts and
-    voice measurements from my turns. The server does not save raw audio.
-    Saving transcripts is controlled separately above.</span>
-  </label>
-  <label class="checkbox">
-    <input id="ai-recap" type="checkbox" />
-    Send the finished game, and my saved transcript, to Claude (Anthropic) for
-    an AI summary. Only happens if everyone at the table ticks this.
-  </label>
-  <button type="submit" id="join" class="primary">Sit down</button>
-  <p class="rules">
-    Play 1–3 cards face down, claiming they match the table card, or call the
-    last player a liar. Whoever is wrong pulls the trigger. Jokers are always
-    honest. Your microphone is live for the whole table, and what you say is
-    sent to the game server for captions when enabled or for optional AI hints
-    during your turns.
+  <header class="panel-header">
+    <h1>Liar's Table</h1>
+    <p class="tagline">Bluff with your voice. Pay with your head.</p>
+  </header>
+
+  <div class="field-row">
+    <label class="field">
+      <span>Your name</span>
+      <input id="name" required maxlength="32" autocomplete="nickname" placeholder="e.g. Jeff" />
+    </label>
+    <label class="field">
+      <span>Table</span>
+      <input id="room" required maxlength="64" pattern="[A-Za-z0-9_\\-]+"
+        title="Letters, numbers, hyphens and underscores" />
+    </label>
+  </div>
+  <p class="field-hint">Friends join by typing the same table name.</p>
+
+  <div class="menu-buttons">
+    <button type="submit" id="join" class="primary">Play</button>
+    <button type="button" id="open-settings" class="secondary">Settings</button>
+  </div>
+  <p id="settings-summary" class="settings-summary"></p>
+  <p id="join-status" role="status"></p>
+
+  <p class="notice">
+    Your microphone is live for the whole table. Speech goes to the game server
+    for captions when they're on, and for AI hints on your turns if you opt in.
     Plays and hands are logged on the server after each game.
   </p>
-  <p id="join-status" role="status"></p>
+
+  <details class="rules">
+    <summary>How to play</summary>
+    <ul>
+      <li>Each round has a table card: Queen, King or Ace.</li>
+      <li>On your turn, play 1–3 cards face down and claim they all match it,
+        or call the last player a liar.</li>
+      <li>Jokers always count as honest.</li>
+      <li>Whoever is wrong pulls the trigger. Last one alive wins.</li>
+    </ul>
+  </details>
 </form>
 
+<div id="settings-layer" hidden>
+  <section id="settings" class="panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+    <header class="panel-header">
+      <h2 id="settings-title">Settings</h2>
+    </header>
+
+    <h3 class="section-title">Audio</h3>
+    <label class="field">
+      <span>Microphone</span>
+      <select id="microphone"></select>
+    </label>
+    <p id="microphone-hint" class="field-hint" hidden></p>
+    <label class="field slider">
+      <span>Player voices <output id="voice-volume-value"></output></span>
+      <input id="voice-volume" type="range" min="0" max="100" step="5" />
+    </label>
+    <label class="field slider">
+      <span>Game sounds <output id="effects-volume-value"></output></span>
+      <input id="effects-volume" type="range" min="0" max="100" step="5" />
+    </label>
+    <div class="options two-up">
+      <label class="option">
+        <input id="join-muted" type="checkbox" />
+        <span>
+          <strong>Start muted</strong>
+          <small>Mic off when you sit down. M to unmute.</small>
+        </span>
+      </label>
+      <label class="option">
+        <input id="captions-setting" type="checkbox" />
+        <span>
+          <strong>Captions</strong>
+          <small>Your speech goes to the game server to be shown as text. C to switch.</small>
+        </span>
+      </label>
+    </div>
+
+    <h3 class="section-title">Privacy &amp; AI <span>all off by default</span></h3>
+    <fieldset id="privacy-options" class="options">
+      <legend class="visually-hidden">Privacy and AI</legend>
+      <label class="option">
+        <input id="save-speech" type="checkbox" />
+        <span>
+          <strong>Save my transcript</strong>
+          <small>The text of what I say is kept for post-game stats and shown to the
+          table in each round's transcript. Audio is never saved.</small>
+        </span>
+      </label>
+      <label class="option">
+        <input id="gemini-analysis" type="checkbox" />
+        <span>
+          <strong>Live AI hints <em>Google Gemini</em></strong>
+          <small>Short transcripts and voice measurements from my turns go to Gemini
+          and turn on the AI box. Raw audio isn't saved. Separate from saving my transcript.</small>
+        </span>
+      </label>
+      <label class="option">
+        <input id="ai-recap" type="checkbox" />
+        <span>
+          <strong>Claude recap <em>Anthropic</em></strong>
+          <small>The finished game and my saved transcript go to Claude for a summary.
+          Only if everyone at the table ticks this.</small>
+        </span>
+      </label>
+    </fieldset>
+    <p id="privacy-locked" class="field-hint" hidden>
+      These apply from when you sit down. Leave the table to change them.
+    </p>
+
+    <button type="button" id="settings-done" class="primary">Done</button>
+  </section>
+</div>
+
 <section id="lobby" class="panel" hidden>
-  <h2>Table <span id="lobby-room"></span></h2>
+  <header class="panel-header">
+    <p class="eyebrow">Table</p>
+    <h2 id="lobby-room"></h2>
+    <p id="lobby-count" class="tagline"></p>
+  </header>
   <ul id="lobby-players"></ul>
   <p id="lobby-hint"></p>
   <button type="button" id="start" class="primary">Deal</button>
@@ -99,6 +182,9 @@ export const HUD_HTML = `
   <div class="top-controls">
     <button type="button" id="mute" aria-pressed="false" title="Toggle microphone (M)">Mute</button>
     <button type="button" id="captions-toggle" aria-pressed="true" title="Toggle captions and stop sending your speech for them (C)">Captions on</button>
+    <button type="button" id="round-log-toggle" aria-controls="round-log" aria-expanded="false"
+      title="Transcript of the last round (T)" hidden>Last round</button>
+    <button type="button" id="settings-toggle" title="Audio and privacy settings">Settings</button>
     <button type="button" id="leave">Leave</button>
   </div>
 </div>
@@ -115,6 +201,16 @@ export const HUD_HTML = `
   </aside>
 </div>
 
+<aside id="round-log" class="drawer" aria-labelledby="round-log-title" hidden>
+  <header>
+    <h3 id="round-log-title"></h3>
+    <span id="round-log-rank" class="rank-chip"></span>
+    <button type="button" id="round-log-close" class="icon-button" aria-label="Close transcript">×</button>
+  </header>
+  <ol id="round-log-lines"></ol>
+  <p class="drawer-note">Words only appear for players who chose to save their transcript.</p>
+</aside>
+
 <div id="actions" hidden>
   <p id="hand-hint">Click cards or press 1–5 · Enter plays · L calls</p>
   <button type="button" id="play" class="primary">Play</button>
@@ -125,6 +221,8 @@ export const HUD_HTML = `
 `
 
 const TURN_WARNING_SECONDS = 10
+// The server seats at most this many players at a table.
+const MAX_SEATS = 4
 const OUTCOME_LABELS: Record<PlayerRecap['outcome'], string> = {
   won: 'Won',
   shot: 'Shot',
@@ -154,7 +252,8 @@ export class Hud {
   private readonly joinButton = element<HTMLButtonElement>('join')
   private readonly joinStatus = element<HTMLParagraphElement>('join-status')
   private readonly lobby = element<HTMLElement>('lobby')
-  private readonly lobbyRoom = element<HTMLSpanElement>('lobby-room')
+  private readonly lobbyRoom = element<HTMLHeadingElement>('lobby-room')
+  private readonly lobbyCount = element<HTMLParagraphElement>('lobby-count')
   private readonly lobbyPlayers = element<HTMLUListElement>('lobby-players')
   private readonly lobbyHint = element<HTMLParagraphElement>('lobby-hint')
   private readonly startButton = element<HTMLButtonElement>('start')
@@ -173,6 +272,26 @@ export class Hud {
   private closedRecapId = ''
   private shownRecapId = ''
   private readonly captionsButton = element<HTMLButtonElement>('captions-toggle')
+  private readonly settingsLayer = element<HTMLDivElement>('settings-layer')
+  private readonly settingsSummary = element<HTMLParagraphElement>('settings-summary')
+  private readonly microphoneSelect = element<HTMLSelectElement>('microphone')
+  private readonly microphoneHint = element<HTMLParagraphElement>('microphone-hint')
+  private readonly settingsInputs = {
+    voiceVolume: element<HTMLInputElement>('voice-volume'),
+    effectsVolume: element<HTMLInputElement>('effects-volume'),
+    joinMuted: element<HTMLInputElement>('join-muted'),
+    captions: element<HTMLInputElement>('captions-setting'),
+    saveSpeech: element<HTMLInputElement>('save-speech'),
+    geminiAnalysis: element<HTMLInputElement>('gemini-analysis'),
+    aiRecap: element<HTMLInputElement>('ai-recap'),
+  }
+  private settings: Settings
+  private readonly roundLog = element<HTMLElement>('round-log')
+  private readonly roundLogToggle = element<HTMLButtonElement>('round-log-toggle')
+  private shownTranscriptKey = ''
+  /** True from sitting down until leaving: some settings only apply when joining. */
+  private seated = false
+  private settingsOpener: HTMLElement | null = null
 
   private deadline = 0
   private promptText = ''
@@ -181,16 +300,32 @@ export class Hud {
   private selectedCount = 0
   private selfId = ''
 
-  constructor(actions: HudActions) {
+  constructor(actions: HudActions, settings: Settings) {
+    this.settings = { ...settings }
+    this.fillSettings()
     this.joinForm.addEventListener('submit', (event) => {
       event.preventDefault()
-      actions.onJoin(
-        this.nameInput.value,
-        this.roomInput.value,
-        element<HTMLInputElement>('save-speech').checked,
-        element<HTMLInputElement>('ai-recap').checked,
-        element<HTMLInputElement>('gemini-analysis').checked,
-      )
+      actions.onJoin()
+    })
+    const changed = () => {
+      this.settings = this.readSettings()
+      this.renderSettingsLabels()
+      actions.onSettingsChanged({ ...this.settings })
+    }
+    for (const input of [this.nameInput, this.roomInput, ...Object.values(this.settingsInputs)]) {
+      input.addEventListener('input', changed)
+    }
+    this.microphoneSelect.addEventListener('change', changed)
+    element('open-settings').addEventListener('click', () => this.openSettings())
+    element('settings-toggle').addEventListener('click', () => this.openSettings())
+    element('settings-done').addEventListener('click', () => this.closeSettings())
+    this.roundLogToggle.addEventListener('click', () => this.toggleRoundTranscript())
+    element('round-log-close').addEventListener('click', () => this.setRoundLogOpen(false))
+    this.settingsLayer.addEventListener('click', (event) => {
+      if (event.target === this.settingsLayer) this.closeSettings()
+    })
+    addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.settingsOpen) this.closeSettings()
     })
     this.startButton.addEventListener('click', actions.onStart)
     this.playButton.addEventListener('click', actions.onPlay)
@@ -239,13 +374,157 @@ export class Hud {
     return !this.callButton.disabled && !this.actions.hidden
   }
 
+  get settingsOpen(): boolean {
+    return !this.settingsLayer.hidden
+  }
+
+  async openSettings(): Promise<void> {
+    this.settingsOpener = document.activeElement as HTMLElement | null
+    element<HTMLFieldSetElement>('privacy-options').disabled = this.seated
+    element('privacy-locked').hidden = !this.seated
+    this.settingsLayer.hidden = false
+    const panel = element('settings')
+    panel.scrollTop = 0
+    panel.focus({ preventScroll: true })
+    await this.fillMicrophones()
+  }
+
+  closeSettings(): void {
+    this.settingsLayer.hidden = true
+    this.settingsOpener?.focus()
+    this.settingsOpener = null
+  }
+
+  private async fillMicrophones(): Promise<void> {
+    const microphones = await listMicrophones()
+    const options = [new Option('Default microphone', '')]
+    microphones.forEach((device, index) => {
+      if (device.deviceId === 'default') return
+      options.push(new Option(device.label || `Microphone ${index + 1}`, device.deviceId))
+    })
+    this.microphoneSelect.replaceChildren(...options)
+    const known = microphones.some((device) => device.deviceId === this.settings.microphoneId)
+    this.microphoneSelect.value = known ? this.settings.microphoneId : ''
+    this.microphoneSelect.disabled = this.seated
+    const unnamed = microphones.some((device) => !device.label)
+    this.microphoneHint.hidden = !this.seated && !unnamed
+    this.microphoneHint.textContent = this.seated
+      ? 'Leave the table to switch microphones.'
+      : 'Microphone names appear once you allow access, after your first game.'
+  }
+
+  private fillSettings(): void {
+    const { settings, settingsInputs: inputs } = this
+    this.nameInput.value = settings.name
+    this.roomInput.value = settings.room
+    inputs.voiceVolume.value = String(Math.round(settings.voiceVolume * 100))
+    inputs.effectsVolume.value = String(Math.round(settings.effectsVolume * 100))
+    inputs.joinMuted.checked = settings.joinMuted
+    inputs.captions.checked = settings.captions
+    inputs.saveSpeech.checked = settings.saveSpeech
+    inputs.geminiAnalysis.checked = settings.geminiAnalysis
+    inputs.aiRecap.checked = settings.aiRecap
+    this.renderSettingsLabels()
+  }
+
+  private readSettings(): Settings {
+    const inputs = this.settingsInputs
+    return {
+      name: this.nameInput.value,
+      room: this.roomInput.value,
+      microphoneId: this.selectedMicrophone(),
+      voiceVolume: Number(inputs.voiceVolume.value) / 100,
+      effectsVolume: Number(inputs.effectsVolume.value) / 100,
+      joinMuted: inputs.joinMuted.checked,
+      captions: inputs.captions.checked,
+      saveSpeech: inputs.saveSpeech.checked,
+      geminiAnalysis: inputs.geminiAnalysis.checked,
+      aiRecap: inputs.aiRecap.checked,
+    }
+  }
+
+  /** Keeps a saved microphone the browser won't name yet, rather than forgetting it. */
+  private selectedMicrophone(): string {
+    const chosen = this.microphoneSelect.value
+    const saved = this.settings.microphoneId
+    const listed = [...this.microphoneSelect.options].some((option) => option.value === saved)
+    return chosen || listed ? chosen : saved
+  }
+
+  private renderSettingsLabels(): void {
+    const { settings } = this
+    element('voice-volume-value').textContent = `${Math.round(settings.voiceVolume * 100)}%`
+    element('effects-volume-value').textContent = `${Math.round(settings.effectsVolume * 100)}%`
+    const shared = [
+      settings.saveSpeech && 'transcript saved',
+      settings.geminiAnalysis && 'AI hints',
+      settings.aiRecap && 'Claude recap',
+    ].filter(Boolean)
+    this.settingsSummary.textContent = [
+      settings.captions ? 'Captions on' : 'Captions off',
+      settings.joinMuted ? 'start muted' : null,
+      shared.length ? shared.join(', ') : 'no AI or saved speech',
+    ].filter(Boolean).join(' · ')
+  }
+
+  /** Opens the last round's transcript as soon as that round ends. */
+  showRoundTranscript(transcript: RoundTranscript | null, selfId: string): void {
+    if (!transcript) {
+      this.shownTranscriptKey = ''
+      this.roundLogToggle.hidden = true
+      this.setRoundLogOpen(false)
+      return
+    }
+    const key = `${transcript.gameId}:${transcript.round}`
+    if (key !== this.shownTranscriptKey) {
+      this.shownTranscriptKey = key
+      this.setRoundLogOpen(true)
+    }
+    this.roundLogToggle.hidden = false
+    element('round-log-title').textContent = `Round ${transcript.round}`
+    const rank = element('round-log-rank')
+    rank.textContent = transcript.tableRank ? `${RANK_NAMES[transcript.tableRank]}s` : ''
+    rank.hidden = !transcript.tableRank
+    element('round-log-lines').replaceChildren(
+      ...transcript.lines.map((line) => {
+        const item = document.createElement('li')
+        item.className = line.kind
+        const time = document.createElement('time')
+        const seconds = Math.floor(line.t)
+        time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+        item.append(time)
+        const body = document.createElement('span')
+        if (line.kind === 'speech') {
+          const speaker = document.createElement('strong')
+          speaker.textContent = line.playerId === selfId ? 'You' : line.name ?? 'Someone'
+          body.append(speaker, ` ${line.text}`)
+        } else {
+          body.textContent = line.text
+        }
+        item.append(body)
+        return item
+      }),
+    )
+  }
+
+  toggleRoundTranscript(): void {
+    if (!this.roundLogToggle.hidden) this.setRoundLogOpen(Boolean(this.roundLog.hidden))
+  }
+
+  private setRoundLogOpen(open: boolean): void {
+    this.roundLog.hidden = !open
+    this.roundLogToggle.setAttribute('aria-expanded', String(open))
+    this.roundLogToggle.classList.toggle('active-toggle', open)
+  }
+
   setJoining(joining: boolean): void {
     this.joinButton.disabled = joining
-    this.joinButton.textContent = joining ? 'Allow your microphone…' : 'Sit down'
+    this.joinButton.textContent = joining ? 'Allow your microphone…' : 'Play'
     if (joining) this.joinStatus.textContent = ''
   }
 
   showJoinForm(reason = ''): void {
+    this.seated = false
     this.joinForm.hidden = false
     this.lobby.hidden = true
     this.topBar.hidden = true
@@ -274,6 +553,9 @@ export class Hud {
   showCaptionsEnabled(enabled: boolean): void {
     this.captionsButton.textContent = enabled ? 'Captions on' : 'Captions off'
     this.captionsButton.setAttribute('aria-pressed', String(enabled))
+    this.settings.captions = enabled
+    this.settingsInputs.captions.checked = enabled
+    this.renderSettingsLabels()
     if (!enabled) this.clearCaptions()
   }
 
@@ -316,6 +598,7 @@ export class Hud {
     players: PeerInfo[],
     voiceState: (playerId: string) => RTCPeerConnectionState | null,
   ): void {
+    this.seated = true
     this.joinForm.hidden = true
     this.lobby.hidden = false
     this.topBar.hidden = false
@@ -329,22 +612,42 @@ export class Hud {
     this.renderPrompt()
 
     this.lobbyRoom.textContent = room
-    this.lobbyPlayers.replaceChildren(
-      ...players.map((player) => {
-        const item = document.createElement('li')
-        const state = document.createElement('span')
-        item.textContent = player.name
-        if (player.id === selfId) {
-          state.textContent = 'you'
-        } else {
-          const voice = voiceState(player.id)
-          state.textContent = voice === 'connected' ? 'voice on' : 'voice connecting…'
-          state.classList.toggle('good', voice === 'connected')
-        }
-        item.append(state)
-        return item
-      }),
-    )
+    this.lobbyCount.textContent = `${players.length} of ${MAX_SEATS} seats taken`
+    const seats = players.map((player) => {
+      const item = document.createElement('li')
+      const avatar = document.createElement('span')
+      const name = document.createElement('span')
+      const state = document.createElement('span')
+      avatar.className = 'avatar'
+      avatar.textContent = player.name.trim().charAt(0).toUpperCase() || '?'
+      avatar.setAttribute('aria-hidden', 'true')
+      name.className = 'seat-name'
+      name.textContent = player.name
+      state.className = 'pill'
+      if (player.id === selfId) {
+        state.textContent = 'You'
+        state.classList.add('self')
+      } else {
+        const voice = voiceState(player.id)
+        state.textContent = voice === 'connected' ? 'Voice on' : 'Connecting…'
+        state.classList.toggle('good', voice === 'connected')
+      }
+      item.append(avatar, name, state)
+      return item
+    })
+    for (let seat = players.length; seat < MAX_SEATS; seat++) {
+      const item = document.createElement('li')
+      item.className = 'empty'
+      const avatar = document.createElement('span')
+      avatar.className = 'avatar'
+      avatar.setAttribute('aria-hidden', 'true')
+      const name = document.createElement('span')
+      name.className = 'seat-name'
+      name.textContent = 'Empty seat'
+      item.append(avatar, name)
+      seats.push(item)
+    }
+    this.lobbyPlayers.replaceChildren(...seats)
     const enough = players.length >= 2
     this.startButton.disabled = !enough
     this.lobbyHint.textContent = enough
@@ -353,6 +656,7 @@ export class Hud {
   }
 
   showGame(selfId: string, game: GameView, secondsLeft: number): void {
+    this.seated = true
     this.joinForm.hidden = true
     this.lobby.hidden = true
     this.topBar.hidden = false

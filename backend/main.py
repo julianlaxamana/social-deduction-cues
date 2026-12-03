@@ -108,6 +108,9 @@ class Room:
     timer: asyncio.Task | None = None
     deadline: float = 0.0
     play_reference: dict | None = None
+    # What the table may see of the last finished round. Kept after the game
+    # ends, until the next one starts.
+    round_transcript: dict | None = None
     # Lets clients discard a state update that overtook a newer one.
     version: int = 0
 
@@ -204,6 +207,8 @@ async def sync_room(room: Room) -> None:
 
 async def send_state(room: Room) -> None:
     room.version += 1
+    if room.log:
+        room.round_transcript = room.log.last_round_transcript() or room.round_transcript
     players = [peer.info() for peer in room.peers.values()]
     await asyncio.gather(
         *(
@@ -220,6 +225,7 @@ async def send_state(room: Room) -> None:
                     ),
                     "playReference": room.play_reference if peer.gemini_analysis and current_reference(room) else None,
                     "recap": room.recap and {**room.recap, "ai": room.ai_summary},
+                    "roundTranscript": room.round_transcript,
                 },
             )
             for peer in room.peers.values()
@@ -239,6 +245,7 @@ async def handle_game_action(room: Room, peer: Peer, message: dict) -> None:
                     )
                 room.recap = None
                 room.play_reference = None
+                room.round_transcript = None
                 cancel_summary(room)
                 room.ai_consent = all(p.ai_recap for p in room.peers.values())
                 room.log = GameLog(room.id)
@@ -410,6 +417,11 @@ async def caption_speech(
             claim.evidence.set_result(ClaimEvidence(transcription, measured, baseline))
         if log and peer.save_speech:
             log.write_speech(peer.id, end - len(pcm) / BYTES_PER_SECOND, end, text)
+            # Late words for a round that already ended: update what the table sees.
+            if room.log is log and log.ended_rounds:
+                latest = log.last_round_transcript()
+                if latest != room.round_transcript:
+                    await send_state(room)
         if not show_caption:
             return
         caption = {

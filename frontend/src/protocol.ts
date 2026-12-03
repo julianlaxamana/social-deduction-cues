@@ -72,6 +72,24 @@ export interface RoomState {
   secondsLeft: number | null
   playReference: PlayReference | null
   recap: Recap | null
+  /** The last finished round, as the whole table saw and heard it. */
+  roundTranscript: RoundTranscript | null
+}
+
+export interface RoundTranscriptLine {
+  /** Seconds since the round started. */
+  t: number
+  kind: 'speech' | 'event'
+  playerId?: string
+  name?: string
+  text: string
+}
+
+export interface RoundTranscript {
+  gameId: string
+  round: number
+  tableRank: Rank | null
+  lines: RoundTranscriptLine[]
 }
 
 export interface PlayReference {

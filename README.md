@@ -19,6 +19,10 @@ pull. The last player alive wins.
 Turns last 30 seconds, after which a random card is played for you. If everyone
 else is out of cards you must call. Leaving the table forfeits the game.
 
+Before you sit down, **Settings** lets you pick a microphone, set the volume of
+other players and of game sounds, start muted, switch captions, and choose what
+is shared with AI. They're remembered in your browser.
+
 **Controls:** click cards or press 1–5 to select them, Enter to play, L to call,
 M to mute, C to toggle captions, and move the pointer to look around.
 
@@ -61,7 +65,7 @@ cd backend && uv run pytest
 - `backend/game.py` holds the rules and every secret. Each browser only receives
   its own hand, so nobody can cheat by reading network traffic.
 - `backend/main.py` runs rooms and phase timers, and relays WebRTC signaling.
-- `backend/game_log.py` records each game, and `backend/recap.py` sums it up.
+- `backend/game_log.py` records each game and saves round transcripts, and `backend/recap.py` sums it up.
   `backend/ai_summary.py` asks Claude for a written summary, if everyone agreed.
 - `frontend/src/scene/` is the Three.js bar, built entirely in code with no
   external assets.
@@ -99,7 +103,7 @@ Set `GEMINI_API_KEY` in the backend process environment before running
 `backend/` to list models that support `generateContent` and try the configured
 model with a synthetic claim.
 
-The join form lets each player opt in to real-time AI hints independently of
+The Settings screen (from the main menu or the in-game Settings button) lets each player opt in to real-time AI hints independently of
 captions, saving transcripts, and the Claude recap. For opted-in speakers the
 server sends a relevant transcript and available voice measurements to Google.
 The service does not receive raw audio, and the game server does not save it.
@@ -140,7 +144,32 @@ sort by `t` to read a game in order.
 `play` and `call` also have `auto`, which is true when the turn timer made the
 move. Speech is only saved during a game, and only for players who tick the box
 when joining. Speech times are estimates based on when the audio reached the
-server. To delete a game's data, delete its file.
+server. To delete a game's data, delete its file and its transcript folder.
+
+### Round transcripts
+
+When each round ends, a readable transcript of it is saved beside the log, in a
+folder with the same name as the log file, e.g.
+`logs/20261116T055957Z-lobby-5aa73e2c/round-01.txt`. It interleaves what players
+said with the plays, calls and trigger pulls, in time order:
+
+```
+[00:08.2] jeff: It's kind of inaccurate, but it's...
+[00:09.8] -- jeff plays 2 cards (Q K, lie), 3 left
+[00:12.8] -- john calls liar on jeff: Q K, jeff lied. jeff loses.
+```
+
+Speech belongs to the round in which the player started talking, so anything
+said between a shot and the next deal goes in the round that just ended. If a
+transcription finishes after its round has been saved, the file is rewritten to
+include it. As with the log, only players who opted in to saving speech appear.
+`backend/transcript.py` builds the text.
+
+Players also see a transcript of each round in game: it slides in at the side
+when the round ends, and the **Last round** button or T reopens it. This version
+only shows what the table already knew: how many cards each play had, what a
+call revealed, the trigger pulls, and the words of players who chose to save
+their transcript. Plays nobody called stay secret.
 
 ## Post-game recap
 

@@ -1,10 +1,11 @@
 import './style.css'
-import { resumeAudio } from './audio.ts'
+import { resumeAudio, setEffectsVolume } from './audio.ts'
 import { SpeechCapture } from './captions.ts'
 import { RoomConnection } from './connection.ts'
 import { HUD_HTML, Hud } from './hud.ts'
 import type { PlayReference, RoomState, ServerMessage } from './protocol.ts'
 import { BarScene } from './scene/scene.ts'
+import { loadSettings, saveSettings, type Settings } from './settings.ts'
 import { VoiceChat } from './voice.ts'
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = HUD_HTML
@@ -17,7 +18,8 @@ let roomName = ''
 let latest: RoomState | null = null
 let muted = false
 let hasMicrophone = false
-let captionsEnabled = true
+let settings = loadSettings()
+let captionsEnabled = settings.captions
 let geminiAnalysis = false
 
 const voice = new VoiceChat({
@@ -43,15 +45,19 @@ const speech = new SpeechCapture({
   onSpeechEnd: () => connection?.send({ type: 'speech-end' }),
 })
 
+setEffectsVolume(settings.effectsVolume)
+voice.setVolume(settings.voiceVolume)
+
 const hud = new Hud({
   onJoin: join,
+  onSettingsChanged: applySettings,
   onStart: () => connection?.send({ type: 'start' }),
   onPlay: playSelected,
   onCall: () => connection?.send({ type: 'call' }),
   onToggleMute: toggleMute,
   onToggleCaptions: toggleCaptions,
   onLeave: () => leave(),
-})
+}, settings)
 
 const scene = new BarScene(document.querySelector<HTMLCanvasElement>('#scene')!, {
   onSelectionChanged: () => hud.setSelectedCount(scene.selectedCardIds().length),
@@ -69,6 +75,7 @@ function render(): void {
   hud.showPlayReference(geminiAnalysis && !!latest.game && latest.game.phase !== 'over',
     reference && isCurrentReference(reference) ? reference : null)
   hud.showRecap(latest.recap, selfId)
+  hud.showRoundTranscript(latest.roundTranscript ?? null, selfId)
 }
 
 function isCurrentReference(reference: PlayReference): boolean {
@@ -102,27 +109,41 @@ function handleMessage(message: ServerMessage): void {
   }
 }
 
-async function join(
-  name: string,
-  room: string,
-  saveSpeech: boolean,
-  aiRecap: boolean,
-  useGeminiAnalysis: boolean,
-): Promise<void> {
+function applySettings(next: Settings): void {
+  const captionsChanged = next.captions !== captionsEnabled
+  settings = next
+  saveSettings(settings)
+  setEffectsVolume(settings.effectsVolume)
+  voice.setVolume(settings.voiceVolume)
+  if (captionsChanged) {
+    if (connection) toggleCaptions()
+    else captionsEnabled = settings.captions
+  }
+}
+
+async function join(): Promise<void> {
   resumeAudio()
   hud.setJoining(true)
-  hasMicrophone = await voice.startMicrophone()
-  muted = false
+  hasMicrophone = await voice.startMicrophone(settings.microphoneId)
+  muted = hasMicrophone && settings.joinMuted
+  voice.setMuted(muted)
   hud.showMuted(muted, hasMicrophone)
   if (!hasMicrophone) {
     hud.showToast("No microphone: you can listen, but nobody will hear you.", 6000)
+  } else if (muted) {
+    hud.showToast('You start muted. Press M to talk.', 4000)
   }
-  roomName = room
-  geminiAnalysis = useGeminiAnalysis
-  connection = new RoomConnection(room, name, saveSpeech, aiRecap, geminiAnalysis, captionsEnabled, {
-    onMessage: handleMessage,
-    onClosed: (reason) => leave(reason),
-  })
+  roomName = settings.room
+  geminiAnalysis = settings.geminiAnalysis
+  captionsEnabled = settings.captions
+  connection = new RoomConnection(
+    settings.room, settings.name, settings.saveSpeech, settings.aiRecap, geminiAnalysis,
+    captionsEnabled,
+    {
+      onMessage: handleMessage,
+      onClosed: (reason) => leave(reason),
+    },
+  )
   voice.setSender((message) => connection?.send(message))
   hud.showCaptionsEnabled(captionsEnabled)
   updateSpeechCapture()
@@ -136,6 +157,7 @@ function leave(reason = ''): void {
   connection = null
   latest = null
   hud.showPlayReference(false, null)
+  hud.showRoundTranscript(null, selfId)
   selfId = ''
   speech.stop()
   voice.stop()
@@ -167,6 +189,8 @@ function toggleCaptions(): void {
   connection?.send({ type: 'caption-preference', enabled: captionsEnabled })
   updateSpeechCapture()
   hud.showCaptionsEnabled(captionsEnabled)
+  settings = { ...settings, captions: captionsEnabled }
+  saveSettings(settings)
 }
 
 function updateSpeechCapture(): void {
@@ -175,7 +199,10 @@ function updateSpeechCapture(): void {
 }
 
 addEventListener('keydown', (event) => {
-  if (!connection || event.repeat || event.target instanceof HTMLInputElement) return
+  if (
+    !connection || event.repeat || hud.settingsOpen ||
+    event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement
+  ) return
   const key = event.key.toLowerCase()
   if (key >= '1' && key <= '5') scene.toggleCard(Number(key) - 1)
   else if (key === 'enter') {
@@ -186,4 +213,5 @@ addEventListener('keydown', (event) => {
   else if (key === 'l' && hud.canCall) connection.send({ type: 'call' })
   else if (key === 'm') toggleMute()
   else if (key === 'c') toggleCaptions()
+  else if (key === 't') hud.toggleRoundTranscript()
 })
