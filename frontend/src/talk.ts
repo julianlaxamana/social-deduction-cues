@@ -328,6 +328,11 @@ export class TalkPanel {
     this.jump.hidden = true
   }
 
+  /** The color this player has everywhere: transcript, charts and the review. */
+  colorOf(playerId: string): string {
+    return this.color(playerId)
+  }
+
   private color(playerId: string): string {
     return this.colors.get(playerId) ?? PLAYER_COLORS[0]
   }

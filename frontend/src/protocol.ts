@@ -61,6 +61,83 @@ export interface Recap {
   highlights: { title: string; text: string }[]
   tells: string[]
   ai: AiSummary | null
+  /** The whole game played back, revealing every play. */
+  review: GameReviewData
+}
+
+/** The turn an utterance was judged as part of. Times are seconds into the round. */
+export interface ReviewTurn {
+  round: number
+  start: number
+  played: number
+  lied: boolean
+  auto: boolean
+}
+
+export interface ReviewLine {
+  /** Seconds since the round started. */
+  t: number
+  kind: 'speech' | 'play' | 'call' | 'shot' | 'event'
+  /** Everyone the line is about, for filtering by player. */
+  players: string[]
+  text: string
+  playerId?: string
+  /** For plays and calls: whether the play was a lie. */
+  lied?: boolean
+  /** For speech: how it was said, if the speaker saved their transcript. */
+  voice?: VoiceReadings | null
+  /** For speech: links the line to its points on the voice charts. */
+  id?: number
+  /** For speech: the speaker's own turn it counted toward, if any. */
+  turn?: ReviewTurn | null
+}
+
+export interface ReviewVoicePoint {
+  id: number
+  round: number
+  t: number
+  turn: ReviewTurn | null
+  text: string
+  voice: VoiceReadings
+  /** Whether it was said during the speaker's own turn while lying; null off their turn. */
+  lying: boolean | null
+}
+
+export interface ReviewSignal {
+  kind: 'voice' | 'filler' | 'time' | 'ai'
+  feature?: VoiceFeature
+  text: string
+}
+
+export interface ReviewMoment {
+  round: number
+  t: number
+  playerId: string
+  text: string
+  ranks: Rank[]
+  lied: boolean
+  callerId: string | null
+  signals: ReviewSignal[]
+  quotes: string[]
+  /** The stretch of the round the warning signs were judged from, in seconds. */
+  window: [number, number]
+  /** Everything the player said in that stretch. */
+  utteranceIds: number[]
+}
+
+export interface ReviewPlayer extends PeerInfo {
+  hasVoice: boolean
+  plays: number
+  lies: number
+  flagged: number
+  flaggedLies: number
+}
+
+export interface GameReviewData {
+  players: ReviewPlayer[]
+  rounds: { round: number; tableRank: Rank | null; lines: ReviewLine[] }[]
+  voice: Record<string, ReviewVoicePoint[]>
+  moments: ReviewMoment[]
 }
 
 export interface RoomState {

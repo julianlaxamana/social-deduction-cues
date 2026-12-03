@@ -96,11 +96,16 @@ class GameLog:
         except OSError:
             logger.exception("Could not write to %s", path)
 
-    def write_speech(self, player_id: str, start: float, end: float, text: str) -> None:
+    def write_speech(
+        self, player_id: str, start: float, end: float, text: str, voice: dict | None = None,
+    ) -> None:
+        """`voice` is how this was said compared with the player's usual voice."""
+        fields = {"voice": voice} if voice else {}
         self.write(
             "speech",
             t=start,
             playerId=player_id,
             end=round(end, 3),
             text=text,
+            **fields,
         )

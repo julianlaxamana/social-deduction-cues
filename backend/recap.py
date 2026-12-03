@@ -7,6 +7,8 @@ forced call isn't a choice, so neither counts for or against a player.
 from dataclasses import dataclass, field
 from statistics import mean
 
+from review import build_review
+
 # A pattern needs at least this many examples of both lying and honest turns.
 MIN_TURNS_FOR_TELL = 2
 MIN_SECONDS_DIFFERENCE = 2.0
@@ -199,4 +201,6 @@ def build_recap(events: list[dict]) -> dict:
         ],
         "highlights": _highlights(stats),
         "tells": [tell for player in placed for tell in _tells(player)],
+        # The whole game, played back: transcript, voices and warning signs.
+        "review": build_review(events),
     }

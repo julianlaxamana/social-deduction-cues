@@ -143,7 +143,7 @@ sort by `t` to read a game in order.
 | `play` | Cards played, whether it was a lie, cards left, who is next |
 | `call` | Who called whom, the cards, who lost, whether the call was forced |
 | `shot` | Who pulled the trigger, whether it fired, which pull it was |
-| `speech` | What a player said and when it ended, for players who opted in |
+| `speech` | What a player said, when it ended, and `voice`: how it compared with their usual voice, for players who opted in |
 | `player-left`, `game-over` | Who left, and who won |
 
 `play` and `call` also have `auto`, which is true when the turn timer made the
@@ -186,6 +186,33 @@ It also points out differences between a player's lies and honest plays, in
 thinking time and, if they opted in to saving speech, in words per turn. These
 need at least 2 examples of each and a clear gap, but one game is very little
 data, so treat them as a talking point rather than evidence of a real tell.
+
+### Game review
+
+The recap is a full review of the game, with a filter at the top to show
+everyone or one player:
+
+- **Summary**: the stats above.
+- **Transcript**: the whole game round by round, including whether every play
+  was a lie, since the game is over.
+- **Voice**: each player's pitch, pace, volume and pauses over the game, against
+  their usual voice. Points ringed in red were said while that player was lying.
+- **Suspicious moments**: plays with warning signs, and whether each was a lie.
+  A play is flagged if, during that turn, the player's voice changed noticeably,
+  they said "um" or "uh", they took at least 1.5× (and 4 seconds more than)
+  their usual time, or the AI hint thought it was a bluff. Each player gets a
+  count of how many flagged plays were lies.
+
+The Voice tab puts the transcript beside the graphs. Click a line, or a point
+on a graph, to light up the other and see exactly what was measured for it:
+each reading against the speaker's usual, which ones counted as unusual, and
+which turn it was counted toward (only what a player says on their own turn,
+up to 2 seconds after playing, is used for warning signs). Clicking a line in
+the Transcript tab does the same. On a suspicious moment, **Show on voice
+graphs** marks the stretch of the turn it was judged from and every point in it.
+
+Voice and words only cover players who opted in to saving speech.
+`backend/review.py` builds it from the game log.
 
 ### Claude's take
 

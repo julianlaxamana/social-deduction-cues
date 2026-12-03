@@ -2,6 +2,7 @@ import type {
   AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
+import { GameReview, REVIEW_HTML } from './review.ts'
 import { listMicrophones, type Settings } from './settings.ts'
 
 export interface HudActions {
@@ -145,31 +146,42 @@ export const HUD_HTML = `
   <button type="button" id="start" class="primary">Deal</button>
 </section>
 
-<section id="recap" class="panel" hidden>
-  <h2 id="recap-title"></h2>
-  <p id="recap-summary"></p>
-  <div class="recap-table">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">Player</th>
-          <th scope="col">Lies</th>
-          <th scope="col">Caught</th>
-          <th scope="col">Calls right</th>
-          <th scope="col">Trigger pulls</th>
-          <th scope="col">Result</th>
-        </tr>
-      </thead>
-      <tbody id="recap-players"></tbody>
-    </table>
+<section id="recap" class="panel" hidden aria-labelledby="recap-title">
+  <header class="review-header">
+    <div>
+      <h2 id="recap-title"></h2>
+      <p id="recap-summary"></p>
+    </div>
+    <button type="button" id="recap-close">Close</button>
+  </header>
+  ${REVIEW_HTML}
+  <div id="review-summary" class="review-body" role="tabpanel">
+    <div class="recap-table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Player</th>
+            <th scope="col">Lies</th>
+            <th scope="col">Caught</th>
+            <th scope="col">Calls right</th>
+            <th scope="col">Trigger pulls</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody id="recap-players"></tbody>
+      </table>
+    </div>
+    <ul id="recap-highlights"></ul>
+    <ul id="recap-tells"></ul>
+    <div id="recap-ai" hidden>
+      <h3>Claude's take</h3>
+      <p id="recap-ai-text"></p>
+    </div>
   </div>
-  <ul id="recap-highlights"></ul>
-  <ul id="recap-tells"></ul>
-  <div id="recap-ai" hidden>
-    <h3>Claude's take</h3>
-    <p id="recap-ai-text"></p>
-  </div>
-  <button type="button" id="recap-close">Close</button>
+  <div id="review-transcript" class="review-body" role="tabpanel" hidden></div>
+  <div id="review-voice" class="review-body" role="tabpanel" hidden></div>
+  <div id="review-moments" class="review-body" role="tabpanel" hidden></div>
+  <div id="review-tooltip" role="tooltip" hidden></div>
 </section>
 
 <div id="top-bar" hidden>
@@ -252,6 +264,7 @@ export class Hud {
   private readonly callButton = element<HTMLButtonElement>('call')
   private readonly toast = element<HTMLParagraphElement>('toast')
   private readonly recap = element<HTMLElement>('recap')
+  private readonly review = new GameReview(element('recap'))
   private closedRecapId = ''
   private shownRecapId = ''
   private readonly captionsButton = element<HTMLButtonElement>('captions-toggle')
@@ -638,7 +651,7 @@ export class Hud {
   }
 
   /** Shows the last game's stats to the people who played in it. */
-  showRecap(recap: Recap | null, selfId: string): void {
+  showRecap(recap: Recap | null, selfId: string, colorOf: (playerId: string) => string): void {
     const visible =
       !!recap &&
       recap.id !== this.closedRecapId &&
@@ -659,6 +672,7 @@ export class Hud {
     element('recap-players').replaceChildren(
       ...recap.players.map((player) => {
         const row = document.createElement('tr')
+        row.dataset.player = player.id
         const cells = [
           player.id === selfId ? `${player.name} (you)` : player.name,
           `${player.lies} of ${player.plays}`,
@@ -695,6 +709,7 @@ export class Hud {
       }),
     )
     this.renderAiSummary(recap.ai)
+    if (recap.review) this.review.show(recap.id, recap.review, selfId, colorOf)
     this.shownRecapId = recap.id
   }
 

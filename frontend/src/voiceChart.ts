@@ -5,6 +5,8 @@ export interface ChartPoint {
   /** The utterance this reading came from. */
   id: number
   reading: VoiceReading
+  /** Ringed, to show it was said while the speaker was lying. */
+  lying?: boolean
 }
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -48,6 +50,8 @@ function baseline(cue: Cue, reading: VoiceReading) {
  */
 export function voiceChart(
   cue: Cue, points: ChartPoint[], color: string, selectedId: number | null,
+  /** More points to mark like the selected one, e.g. everything said in one turn. */
+  highlighted: ReadonlySet<number> = new Set(),
 ): SVGSVGElement {
   const chart = svg('svg', {
     viewBox: `0 0 ${WIDTH} ${HEIGHT}`,
@@ -104,11 +108,14 @@ export function voiceChart(
   }
 
   const selectedIndex = points.findIndex((point) => point.id === selectedId)
-  if (selectedIndex >= 0) {
+  const marked = (index: number) => index === selectedIndex || highlighted.has(points[index].id)
+  points.forEach((_, index) => {
+    if (!marked(index)) return
     chart.append(svg('line', {
-      x1: x(selectedIndex), x2: x(selectedIndex), y1: TOP - 4, y2: HEIGHT - BOTTOM, class: 'selected-guide',
+      x1: x(index), x2: x(index), y1: TOP - 4, y2: HEIGHT - BOTTOM,
+      class: index === selectedIndex ? 'selected-guide' : 'selected-guide highlighted-guide',
     }))
-  }
+  })
 
   if (points.length > 1) {
     chart.append(svg('polyline', {
@@ -117,14 +124,17 @@ export function voiceChart(
     }))
   }
 
-  points.forEach(({ reading }, index) => {
+  points.forEach(({ reading, lying }, index) => {
+    if (lying) {
+      chart.append(svg('circle', { cx: x(index), cy: y(reading.value), r: 8, class: 'lie-ring' }))
+    }
     const unusual = reading.trend === 'higher' || reading.trend === 'lower'
     const kind = reading.change === null ? 'calibrating' : unusual ? 'unusual' : 'usual'
     chart.append(svg('circle', {
       cx: x(index),
       cy: y(reading.value),
-      r: unusual || index === selectedIndex ? 5 : 3.5,
-      class: `point point-${kind}${index === selectedIndex ? ' point-selected' : ''}`,
+      r: unusual || marked(index) ? 5 : 3.5,
+      class: `point point-${kind}${marked(index) ? ' point-selected' : ''}`,
     }))
   })
 

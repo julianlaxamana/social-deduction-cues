@@ -77,7 +77,7 @@ function render(): void {
   const reference = latest.playReference
   hud.showPlayReference(geminiAnalysis && !!latest.game && latest.game.phase !== 'over',
     reference && isCurrentReference(reference) ? reference : null)
-  hud.showRecap(latest.recap, selfId)
+  hud.showRecap(latest.recap, selfId, (id) => talk.colorOf(id))
   talk.showRoundTranscript(latest.roundTranscript ?? null)
 }
 

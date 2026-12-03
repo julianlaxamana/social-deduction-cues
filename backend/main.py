@@ -433,7 +433,9 @@ async def caption_speech(
         if claim:
             claim.evidence.set_result(ClaimEvidence(transcription, measured, baseline))
         if log and peer.save_speech:
-            log.write_speech(peer.id, end - len(pcm) / BYTES_PER_SECOND, end, text)
+            log.write_speech(
+                peer.id, end - len(pcm) / BYTES_PER_SECOND, end, text, voice=baseline,
+            )
             # Late words for a round that already ended: update what the table sees.
             if room.log is log and log.ended_rounds:
                 latest = log.last_round_transcript()
