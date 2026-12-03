@@ -24,7 +24,7 @@ other players and of game sounds, start muted, switch captions, and choose what
 is shared with AI. They're remembered in your browser.
 
 **Controls:** click cards or press 1–5 to select them, Enter to play, L to call,
-M to mute, C to toggle captions, and move the pointer to look around.
+M to mute, C to toggle captions, T to show or hide the talk panel, and move the pointer to look around.
 
 ## Running it
 
@@ -87,8 +87,13 @@ sending your speech.
 
 ## Pitch
 
-Each caption also shows whether the speaker's pitch was higher, lower or steady
-compared with their usual voice. `backend/voice_features.py` measures the median
+Captions appear in the talk panel on the right, a transcript you can scroll back
+through, with plays, calls and shots slotted in between. Each line has a chip for
+anything that changed noticeably from the speaker's usual voice, such as
+`▲ Higher pitch +2 st`. The panel's Voice tab charts each player's pitch, pace,
+volume and pauses over the game, against a dashed line for their usual voice and
+a shaded band for its normal range. Click a transcript line to see it on the
+charts. `backend/voice_features.py` measures the median
 pitch of each utterance with [Praat](https://parselmouth.readthedocs.io/) and
 compares it, in semitones, with everything that player has said since joining.
 The first 5 utterances only build that baseline, so they show as calibrating.
@@ -165,8 +170,8 @@ transcription finishes after its round has been saved, the file is rewritten to
 include it. As with the log, only players who opted in to saving speech appear.
 `backend/transcript.py` builds the text.
 
-Players also see a transcript of each round in game: it slides in at the side
-when the round ends, and the **Last round** button or T reopens it. This version
+Players also see a transcript of each round in game: when a round ends, the
+Talk panel opens on its **Last round** tab. This version
 only shows what the table already knew: how many cards each play had, what a
 call revealed, the trigger pulls, and the words of players who chose to save
 their transcript. Plays nobody called stay secret.

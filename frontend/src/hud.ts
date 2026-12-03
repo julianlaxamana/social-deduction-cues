@@ -1,10 +1,8 @@
 import type {
-  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, RoundTranscript,
-  VoiceReadings,
+  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
 import { listMicrophones, type Settings } from './settings.ts'
-import { voiceCues } from './voiceCues.ts'
 
 export interface HudActions {
   onJoin: () => void
@@ -181,9 +179,8 @@ export const HUD_HTML = `
   </div>
   <div class="top-controls">
     <button type="button" id="mute" aria-pressed="false" title="Toggle microphone (M)">Mute</button>
+    <button type="button" id="talk-toggle" aria-pressed="false" title="Show or hide the transcript and voice charts (T)">Talk</button>
     <button type="button" id="captions-toggle" aria-pressed="true" title="Toggle captions and stop sending your speech for them (C)">Captions on</button>
-    <button type="button" id="round-log-toggle" aria-controls="round-log" aria-expanded="false"
-      title="Transcript of the last round (T)" hidden>Last round</button>
     <button type="button" id="settings-toggle" title="Audio and privacy settings">Settings</button>
     <button type="button" id="leave">Leave</button>
   </div>
@@ -192,7 +189,6 @@ export const HUD_HTML = `
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
 <div class="speech-overlay">
-  <div id="captions" aria-live="polite"></div>
   <aside id="play-reference" role="status" aria-atomic="true" hidden>
     <strong>AI reference</strong>
     <div id="reference-label"></div>
@@ -201,18 +197,8 @@ export const HUD_HTML = `
   </aside>
 </div>
 
-<aside id="round-log" class="drawer" aria-labelledby="round-log-title" hidden>
-  <header>
-    <h3 id="round-log-title"></h3>
-    <span id="round-log-rank" class="rank-chip"></span>
-    <button type="button" id="round-log-close" class="icon-button" aria-label="Close transcript">×</button>
-  </header>
-  <ol id="round-log-lines"></ol>
-  <p class="drawer-note">Words only appear for players who chose to save their transcript.</p>
-</aside>
-
 <div id="actions" hidden>
-  <p id="hand-hint">Click cards or press 1–5 · Enter plays · L calls</p>
+  <p id="hand-hint">Click cards or press 1–5 · Enter plays · L calls · T talk</p>
   <button type="button" id="play" class="primary">Play</button>
   <button type="button" id="call" class="danger">Liar!</button>
 </div>
@@ -229,8 +215,6 @@ const OUTCOME_LABELS: Record<PlayerRecap['outcome'], string> = {
   left: 'Left',
   survived: 'Survived',
 }
-const CAPTION_SECONDS = 8
-const MAX_CAPTIONS = 4
 const REFERENCE_LABELS: Record<PlayReference['status'], string> = {
   analyzing: 'Analyzing…',
   insufficient_evidence: 'Insufficient evidence',
@@ -238,7 +222,7 @@ const REFERENCE_LABELS: Record<PlayReference['status'], string> = {
   likely_bluff: 'Likely bluff',
   likely_truthful: 'Likely truthful',
 }
-const VOICE_LABELS = { pitch: 'Pitch', speed: 'Pace', pauses: 'Pauses' }
+const VOICE_LABELS = { pitch: 'Pitch', speed: 'Pace', volume: 'Volume', pauses: 'Pauses' }
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -267,7 +251,6 @@ export class Hud {
   private readonly playButton = element<HTMLButtonElement>('play')
   private readonly callButton = element<HTMLButtonElement>('call')
   private readonly toast = element<HTMLParagraphElement>('toast')
-  private readonly captions = element<HTMLDivElement>('captions')
   private readonly recap = element<HTMLElement>('recap')
   private closedRecapId = ''
   private shownRecapId = ''
@@ -286,9 +269,6 @@ export class Hud {
     aiRecap: element<HTMLInputElement>('ai-recap'),
   }
   private settings: Settings
-  private readonly roundLog = element<HTMLElement>('round-log')
-  private readonly roundLogToggle = element<HTMLButtonElement>('round-log-toggle')
-  private shownTranscriptKey = ''
   /** True from sitting down until leaving: some settings only apply when joining. */
   private seated = false
   private settingsOpener: HTMLElement | null = null
@@ -319,8 +299,6 @@ export class Hud {
     element('open-settings').addEventListener('click', () => this.openSettings())
     element('settings-toggle').addEventListener('click', () => this.openSettings())
     element('settings-done').addEventListener('click', () => this.closeSettings())
-    this.roundLogToggle.addEventListener('click', () => this.toggleRoundTranscript())
-    element('round-log-close').addEventListener('click', () => this.setRoundLogOpen(false))
     this.settingsLayer.addEventListener('click', (event) => {
       if (event.target === this.settingsLayer) this.closeSettings()
     })
@@ -467,56 +445,6 @@ export class Hud {
     ].filter(Boolean).join(' · ')
   }
 
-  /** Opens the last round's transcript as soon as that round ends. */
-  showRoundTranscript(transcript: RoundTranscript | null, selfId: string): void {
-    if (!transcript) {
-      this.shownTranscriptKey = ''
-      this.roundLogToggle.hidden = true
-      this.setRoundLogOpen(false)
-      return
-    }
-    const key = `${transcript.gameId}:${transcript.round}`
-    if (key !== this.shownTranscriptKey) {
-      this.shownTranscriptKey = key
-      this.setRoundLogOpen(true)
-    }
-    this.roundLogToggle.hidden = false
-    element('round-log-title').textContent = `Round ${transcript.round}`
-    const rank = element('round-log-rank')
-    rank.textContent = transcript.tableRank ? `${RANK_NAMES[transcript.tableRank]}s` : ''
-    rank.hidden = !transcript.tableRank
-    element('round-log-lines').replaceChildren(
-      ...transcript.lines.map((line) => {
-        const item = document.createElement('li')
-        item.className = line.kind
-        const time = document.createElement('time')
-        const seconds = Math.floor(line.t)
-        time.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-        item.append(time)
-        const body = document.createElement('span')
-        if (line.kind === 'speech') {
-          const speaker = document.createElement('strong')
-          speaker.textContent = line.playerId === selfId ? 'You' : line.name ?? 'Someone'
-          body.append(speaker, ` ${line.text}`)
-        } else {
-          body.textContent = line.text
-        }
-        item.append(body)
-        return item
-      }),
-    )
-  }
-
-  toggleRoundTranscript(): void {
-    if (!this.roundLogToggle.hidden) this.setRoundLogOpen(Boolean(this.roundLog.hidden))
-  }
-
-  private setRoundLogOpen(open: boolean): void {
-    this.roundLog.hidden = !open
-    this.roundLogToggle.setAttribute('aria-expanded', String(open))
-    this.roundLogToggle.classList.toggle('active-toggle', open)
-  }
-
   setJoining(joining: boolean): void {
     this.joinButton.disabled = joining
     this.joinButton.textContent = joining ? 'Allow your microphone…' : 'Play'
@@ -535,7 +463,6 @@ export class Hud {
     this.flash.className = ''
     this.previous = null
     this.recap.hidden = true
-    this.clearCaptions()
   }
 
   showMuted(muted: boolean, hasMicrophone: boolean): void {
@@ -556,25 +483,6 @@ export class Hud {
     this.settings.captions = enabled
     this.settingsInputs.captions.checked = enabled
     this.renderSettingsLabels()
-    if (!enabled) this.clearCaptions()
-  }
-
-  addCaption(name: string, text: string, voice: VoiceReadings): void {
-    const line = document.createElement('p')
-    const speaker = document.createElement('strong')
-    speaker.textContent = `${name}: `
-    line.append(speaker, text)
-    const cues = voiceCues(name, voice)
-    if (cues) line.append(' ', cues)
-    this.captions.append(line)
-    while (this.captions.childElementCount > MAX_CAPTIONS) {
-      this.captions.firstElementChild?.remove()
-    }
-    setTimeout(() => line.remove(), CAPTION_SECONDS * 1000)
-  }
-
-  private clearCaptions(): void {
-    this.captions.replaceChildren()
   }
 
   showToast(message: string, duration = 3500): void {

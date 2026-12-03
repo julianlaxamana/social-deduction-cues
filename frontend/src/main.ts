@@ -6,9 +6,10 @@ import { HUD_HTML, Hud } from './hud.ts'
 import type { PlayReference, RoomState, ServerMessage } from './protocol.ts'
 import { BarScene } from './scene/scene.ts'
 import { loadSettings, saveSettings, type Settings } from './settings.ts'
+import { TALK_HTML, TalkPanel } from './talk.ts'
 import { VoiceChat } from './voice.ts'
 
-document.querySelector<HTMLDivElement>('#app')!.innerHTML = HUD_HTML
+document.querySelector<HTMLDivElement>('#app')!.innerHTML = HUD_HTML + TALK_HTML
 
 const SPEAKING_LEVEL = 0.12
 
@@ -42,7 +43,7 @@ const speech = new SpeechCapture({
     })
   },
   onAudio: (pcm) => connection?.sendBinary(pcm),
-  onSpeechEnd: () => connection?.send({ type: 'speech-end' }),
+  onSpeechEnd: (volume) => connection?.send({ type: 'speech-end', volume }),
 })
 
 setEffectsVolume(settings.effectsVolume)
@@ -58,6 +59,8 @@ const hud = new Hud({
   onToggleCaptions: toggleCaptions,
   onLeave: () => leave(),
 }, settings)
+
+const talk = new TalkPanel(document.querySelector<HTMLButtonElement>('#talk-toggle')!)
 
 const scene = new BarScene(document.querySelector<HTMLCanvasElement>('#scene')!, {
   onSelectionChanged: () => hud.setSelectedCount(scene.selectedCardIds().length),
@@ -75,7 +78,7 @@ function render(): void {
   hud.showPlayReference(geminiAnalysis && !!latest.game && latest.game.phase !== 'over',
     reference && isCurrentReference(reference) ? reference : null)
   hud.showRecap(latest.recap, selfId)
-  hud.showRoundTranscript(latest.roundTranscript ?? null, selfId)
+  talk.showRoundTranscript(latest.roundTranscript ?? null)
 }
 
 function isCurrentReference(reference: PlayReference): boolean {
@@ -96,12 +99,14 @@ function handleMessage(message: ServerMessage): void {
       hud.showToast(message.message)
       break
     case 'caption':
-      if (captionsEnabled) hud.addCaption(message.name, message.text, message.voice)
+      if (captionsEnabled) talk.addCaption(message.playerId, message.name, message.text, message.voice)
       break
     case 'state':
       // A newer state may already have arrived; never step backwards.
       if (latest && message.version < latest.version) return
       latest = message
+      talk.setPlayers(message.players)
+      talk.syncGame(selfId, message.game)
       updateSpeechCapture()
       scene.sync(selfId, message.players, message.game)
       render()
@@ -146,10 +151,12 @@ async function join(): Promise<void> {
   )
   voice.setSender((message) => connection?.send(message))
   hud.showCaptionsEnabled(captionsEnabled)
+  talk.clear()
+  talk.setActive(true)
   updateSpeechCapture()
   const stream = voice.microphoneStream
   // Captions are a bonus: the game and voice chat carry on without them.
-  if (stream) speech.start(stream).catch(console.error)
+  if (stream) speech.start(stream, voice.unleveledStream).catch(console.error)
 }
 
 function leave(reason = ''): void {
@@ -157,11 +164,12 @@ function leave(reason = ''): void {
   connection = null
   latest = null
   hud.showPlayReference(false, null)
-  hud.showRoundTranscript(null, selfId)
   selfId = ''
   speech.stop()
   voice.stop()
   scene.clear()
+  talk.setActive(false)
+  talk.clear()
   hud.showJoinForm(reason)
 }
 
@@ -213,5 +221,5 @@ addEventListener('keydown', (event) => {
   else if (key === 'l' && hud.canCall) connection.send({ type: 'call' })
   else if (key === 'm') toggleMute()
   else if (key === 'c') toggleCaptions()
-  else if (key === 't') hud.toggleRoundTranscript()
+  else if (key === 't') talk.toggle()
 })

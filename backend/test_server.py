@@ -78,7 +78,21 @@ def test_what_cannot_be_measured_is_left_out(spoken):
             voice = receive_until(ann, "caption")["voice"]
             assert voice["pitch"] is None
             assert voice["speed"] is None
+            assert voice["volume"] is None
             assert voice["fillers"] == 0
+
+
+def test_the_browser_reports_how_loudly_the_player_spoke(spoken):
+    with TestClient(main.app) as client:
+        with client.websocket_connect("/ws/loud-table?name=Ann") as ann:
+            ann.send_bytes(b"\x01\x00" * BYTES_PER_SECOND)
+            ann.send_json({"type": "speech-end", "volume": -23.4})
+            assert receive_until(ann, "caption")["voice"]["volume"] == calibrating(-23.4)
+
+
+@pytest.mark.parametrize("volume", [5, -500, "loud", True, None, [1], float("nan")])
+def test_unbelievable_volumes_are_ignored(volume):
+    assert main.reported_volume(volume) is None
 
 
 def test_sounds_without_words_are_not_measured(monkeypatch):
