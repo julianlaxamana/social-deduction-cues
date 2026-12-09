@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">
+  <rect width="400" height="300" fill="#28221e"/>
+  <rect x="8" y="8" width="384" height="284" fill="none" stroke="#3a322c" stroke-width="2" stroke-dasharray="10 8"/>
+  <g fill="none" stroke="#a89c8c" stroke-width="6" stroke-linejoin="round">
+    <rect x="150" y="105" width="100" height="75" rx="6"/>
+    <path d="M150 170 L185 138 L205 158 L222 145 L250 170"/>
+  </g>
+  <circle cx="225" cy="125" r="8" fill="#a89c8c"/>
+  <text x="200" y="220" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" fill="#a89c8c">Replace with your image</text>
+</svg>
