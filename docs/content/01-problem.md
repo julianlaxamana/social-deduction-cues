@@ -6,6 +6,5 @@
   Delete each <p class="todo"> line once you've written that part.
 -->
 
-<p class="todo">Who has the problem, and what is it?</p>
+<p>When we play a bluffing game, we listen to the claim and look at what happened at the table before deciding whether to call. Once the round moves on, it is hard to remember which cues influenced that decision or notice our own speaking habits. We wanted to make those cues easier to see without taking the decision or the suspense away from the players.</p>
 
-<p class="todo">Why it matters / why existing solutions fall short.</p>

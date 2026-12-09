@@ -1,5 +1,5 @@
 # Liar's Table
 
-<p class="todo">One-sentence tagline describing the project.</p>
+<p>AI Assisted Liar's Bar.</p>
 
-Team: Name · Name · Name · Name
+Team Sussy Bakas: Yit-Meng Chin · Kevin Huang · Julian Laxamana
