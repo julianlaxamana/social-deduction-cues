@@ -8,10 +8,10 @@
   Images are cropped to the same size in the grid; visitors can click to see the full image.
 -->
 
+<!--
+no sketches
 <p class="todo">Optional: a sentence about what you sketched and why.</p>
-
 ### Sketches
-
 <div class="gallery">
   <figure>
     <img src="assets/img/placeholder.svg" alt="Sketch 1">
@@ -26,6 +26,7 @@
     <figcaption>Caption for sketch 3</figcaption>
   </figure>
 </div>
+-->
 
 ### Storyboards
 

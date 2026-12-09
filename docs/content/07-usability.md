@@ -6,9 +6,12 @@
 
 ### How we tested
 
-<p class="todo">Number of participants, tasks they did, how you collected data.</p>
+<p>We tested our application by performing cognative walkthroughs with participants to see how they interacted with our appliaction and where they got stuck.</p>
 
 ### Findings
+
+<!-- TODO: remove when done -->
+<p class="todo">Fill in Table Below<p>
 
 <!-- A Markdown table: add rows by copying a line. Keep the | separators. -->
 
@@ -21,4 +24,6 @@
 
 ### What we'd do next
 
-<p class="todo">Bullet list of the next changes you'd make, most important first.</p>
+<p>1. Improve Transcription and Speed</p>
+<p>2. Mark points on the graph where users lie so it is easier to search for lying features</p>
+<p>3. Create accounts to track features over a longer period for more accurate analysis.</p>
