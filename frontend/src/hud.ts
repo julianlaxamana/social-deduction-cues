@@ -282,8 +282,8 @@ export class Hud {
     const speaker = document.createElement('strong')
     speaker.textContent = `${name}: `
     line.append(speaker, text)
-    const cues = voiceCues(name, voice)
-    if (cues) line.append(' ', cues)
+    const cues = voiceCues(text, voice)
+    if (cues) line.append(cues)
     this.captions.append(line)
     while (this.captions.childElementCount > MAX_CAPTIONS) {
       this.captions.firstElementChild?.remove()

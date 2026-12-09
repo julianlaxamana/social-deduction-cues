@@ -81,15 +81,17 @@ muted. The server transcribes it and sends the text to the table. It never keeps
 the audio, and only keeps the text for players who opt in (see below). Pressing C or the Captions button hides captions and stops
 sending your speech.
 
-## Pitch
+## Voice stats
 
-Each caption also shows whether the speaker's pitch was higher, lower or steady
-compared with their usual voice. `backend/voice_features.py` measures the median
-pitch of each utterance with [Praat](https://parselmouth.readthedocs.io/) and
-compares it, in semitones, with everything that player has said since joining.
-The first 5 utterances only build that baseline, so they show as calibrating.
+Each caption bubble also shows the measured values for that utterance: pitch in
+Hz, speed in words per minute (pauses left out), volume in dB and the share of
+time spent pausing, plus a count of "um"s when there were any.
+`backend/voice_features.py` measures them; pitch is the median of the utterance,
+measured with [Praat](https://parselmouth.readthedocs.io/). The server sends
+speed as syllables per second, and the caption turns it into words per minute
+using the caption's own words. Values that could not be measured are left out.
 Only speech that Whisper found words in counts, and turning captions off stops
-pitch too. A change in pitch is a hint, not proof of a lie.
+the measurements too. A voice stat is a hint, not proof of a lie.
 
 ## Gemini play reference
 

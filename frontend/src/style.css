@@ -493,21 +493,27 @@ button.active {
   color: var(--gold);
 }
 
-#captions .cue {
+#captions .cues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+#captions .stat {
+  padding: 1px 6px;
+  border-radius: 4px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#captions .stat-label {
   color: var(--muted);
 }
 
-#captions .cue-higher {
-  color: #ff9a6b;
-}
-
-#captions .cue-lower {
-  color: #8ec5ff;
-}
-
-#captions .cue-filler {
+#captions .stat-filler {
   color: var(--gold);
 }
 

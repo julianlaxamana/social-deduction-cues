@@ -1,99 +1,68 @@
-import type { VoiceFeature, VoiceReadings } from './protocol.ts'
+import type { VoiceReadings } from './protocol.ts'
 
-interface Cue {
-  feature: VoiceFeature
-  name: string
-  /** What a caption is tagged with when this is above or below usual. */
-  higher: string
-  lower: string
-  /** Follows the measured value, and the change from usual, in the tooltip. */
-  unit: string
-  changeUnit: string
+// Same rules the server uses to count words and syllables (voice_features.py),
+// so words per minute can be worked out from the speed it sends.
+const WORD = /[a-z0-9']+/g
+
+function syllables(word: string): number {
+  let count = word.match(/[aeiouy]+/g)?.length ?? 0
+  if (count > 1 && word.endsWith('e') && !word.endsWith('le')) count -= 1
+  return Math.max(1, count)
 }
 
-const CUES: Cue[] = [
-  {
-    feature: 'pitch',
-    name: 'Pitch',
-    higher: '▲ pitch',
-    lower: '▼ pitch',
-    unit: ' Hz',
-    changeUnit: ' semitones',
-  },
-  {
-    feature: 'speed',
-    name: 'Speed',
-    higher: '▲ faster',
-    lower: '▼ slower',
-    unit: ' syllables/s',
-    changeUnit: '%',
-  },
-  {
-    feature: 'volume',
-    name: 'Volume',
-    higher: '▲ louder',
-    lower: '▼ quieter',
-    unit: ' dB',
-    changeUnit: ' dB',
-  },
-  {
-    feature: 'pauses',
-    name: 'Pauses',
-    higher: '▲ pauses',
-    lower: '▼ pauses',
-    unit: '% of the time',
-    changeUnit: ' points',
-  },
-]
+/**
+ * Words per minute while talking, pauses left out. The server measures speed as
+ * syllables per second, so this scales it by this caption's words per syllable.
+ */
+function wordsPerMinute(text: string, syllablesPerSecond: number): number | null {
+  const words = text.toLowerCase().match(WORD) ?? []
+  const total = words.reduce((sum, word) => sum + syllables(word), 0)
+  if (words.length === 0 || total === 0) return null
+  return Math.round((syllablesPerSecond * 60 * words.length) / total)
+}
 
-function tag(text: string, trend: string): HTMLSpanElement {
+function stat(label: string, value: string, help: string, kind = ''): HTMLSpanElement {
   const element = document.createElement('span')
-  element.className = `cue cue-${trend}`
-  element.textContent = text
+  element.className = kind ? `stat stat-${kind}` : 'stat'
+  element.title = help
+  const name = document.createElement('span')
+  name.className = 'stat-label'
+  name.textContent = label
+  element.append(name, ` ${value}`)
   return element
 }
 
 /**
- * Tags saying how a caption was spoken, compared with the speaker's usual voice.
- * Only what changed gets a tag; hovering lists every measurement.
+ * The measured values for a caption, as they are rather than compared with the
+ * speaker's usual voice. Anything that could not be measured is left out.
  */
-export function voiceCues(name: string, voice: VoiceReadings): HTMLSpanElement | null {
-  const tags: HTMLSpanElement[] = []
-  const details: string[] = []
-  let compared = false
+export function voiceCues(text: string, voice: VoiceReadings): HTMLSpanElement | null {
+  const stats: HTMLSpanElement[] = []
 
-  for (const cue of CUES) {
-    const reading = voice[cue.feature]
-    if (!reading) continue
-    if (reading.change === null) {
-      details.push(`${cue.name}: ${reading.value}${cue.unit}, still learning`)
-      continue
+  if (voice.pitch) {
+    stats.push(stat('Pitch', `${voice.pitch.value} Hz`, 'Typical pitch of the voice'))
+  }
+  if (voice.speed) {
+    const wpm = wordsPerMinute(text, voice.speed.value)
+    if (wpm !== null) {
+      stats.push(stat('Speed', `${wpm} wpm`, 'Words per minute while talking, pauses left out'))
     }
-    compared = true
-    const sign = reading.change > 0 ? '+' : ''
-    details.push(
-      `${cue.name}: ${reading.value}${cue.unit}, ${sign}${reading.change}${cue.changeUnit}`,
+  }
+  if (voice.volume) {
+    stats.push(
+      stat('Volume', `${voice.volume.value} dB`, 'Loudness, where 0 dB is the loudest the microphone can record'),
     )
-    if (reading.trend === 'higher') tags.push(tag(cue.higher, 'higher'))
-    if (reading.trend === 'lower') tags.push(tag(cue.lower, 'lower'))
   }
-
+  if (voice.pauses) {
+    stats.push(stat('Pauses', `${voice.pauses.value}%`, 'Share of the time spent silent mid-sentence'))
+  }
   if (voice.fillers > 0) {
-    tags.push(tag(voice.fillers > 1 ? `um ×${voice.fillers}` : 'um', 'filler'))
-    details.push(`Said "um" or "uh": ${voice.fillers}`)
+    stats.push(stat('Um', `×${voice.fillers}`, 'Times "um", "uh" or similar was said', 'filler'))
   }
 
-  if (details.length === 0) return null
-  if (tags.length === 0) {
-    tags.push(compared ? tag('• steady', 'steady') : tag('… learning voice', 'calibrating'))
-  }
-
+  if (stats.length === 0) return null
   const cues = document.createElement('span')
   cues.className = 'cues'
-  cues.title = [`Compared with ${name}'s usual voice`, ...details].join('\n')
-  for (const [index, element] of tags.entries()) {
-    if (index > 0) cues.append(' ')
-    cues.append(element)
-  }
+  cues.append(...stats)
   return cues
 }
