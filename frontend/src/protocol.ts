@@ -183,7 +183,7 @@ export interface RoundTranscript {
   lines: RoundTranscriptLine[]
 }
 
-/** One measurement that was more than 25% from the speaker's usual value. */
+/** One measurement that was more than 50% from the speaker's usual value. */
 export interface SpeechAnomaly {
   metric: VoiceFeature
   direction: 'up' | 'down'
@@ -206,7 +206,7 @@ export interface PlayReference {
 }
 
 /**
- * Something a player said was more than 25% off their usual voice. Sent again
+ * Something a player said was more than 50% off their usual voice. Sent again
  * with Gemini's possible reasons once they arrive. It never says whether anyone lied.
  */
 export interface SpeechAlert {

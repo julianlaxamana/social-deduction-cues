@@ -47,8 +47,8 @@ def test_unknown_changes_are_not_guessed(metric, item):
     assert percent_change(metric, item) is None
 
 
-@pytest.mark.parametrize("change,alert", [(25.0, False), (25.1, True), (-25.0, False), (-25.1, True)])
-def test_alerts_start_above_twenty_five_percent(change, alert):
+@pytest.mark.parametrize("change,alert", [(50.0, False), (50.1, True), (-50.0, False), (-50.1, True)])
+def test_alerts_start_above_fifty_percent(change, alert):
     assert bool(find_anomalies({"speed": reading(change, 5.0, 3.3)})) is alert
 
 

@@ -1,7 +1,7 @@
 """Speech alerts: big changes in a player's voice on their turn.
 
 An alert is raised only when a measurement of what a player said on their turn
-is more than 25% above or below that player's own usual value in this game. The
+is more than 50% above or below that player's own usual value in this game. The
 check is plain arithmetic. Gemini is then asked for a few ordinary possible
 reasons for the change, and never for whether the player is lying.
 """
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # How far from the player's usual value a measurement must be, in percent:
 # an alert needs more than this.
-ALERT_PERCENT = 25
+ALERT_PERCENT = 50
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 REQUEST_TIMEOUT = 5.0
 
@@ -34,7 +34,7 @@ METRICS = {
 
 PROMPT = (
     "A player in a party card game just spoke, and some measurements of their "
-    "speech were more than 25% above or below their own usual values in this game. "
+    "speech were more than 50% above or below their own usual values in this game. "
     "Name the most likely ordinary emotion or state behind these particular changes "
     "as one short phrase of one to three words, such as \"Excited\", \"Thinking "
     "aloud\", \"Hesitant\", \"Nervous\", \"Joking\", \"Emphatic\" or \"Calm\". "
@@ -84,7 +84,7 @@ def percent_change(metric: str, reading: dict | None) -> float | None:
 
 
 def find_anomalies(readings: dict | None) -> list[dict]:
-    """The measurements of one utterance that are more than 25% from the usual."""
+    """The measurements of one utterance that are more than 50% from the usual."""
     found = []
     for order, (metric, (label, unit, up, down)) in enumerate(METRICS.items()):
         reading = (readings or {}).get(metric)

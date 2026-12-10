@@ -125,12 +125,12 @@ is a lie.
 For an opted-in speaker, everything the server transcribes (all their speech
 with captions on, only their own turns with captions off) is compared with their
 own earlier utterances (at least five). If pitch, pace, volume or the
-share of the speech spent pausing is **more than 25% above or below** their usual
+share of the speech spent pausing is **more than 50% above or below** their usual
 value, opted-in players see a large speech alert at the lower left for 20 seconds: which measurement
 changed, by how much, and the actual numbers. The check itself is plain
 arithmetic in `backend/speech_alerts.py`. Pitch is compared as frequency and
-volume as loudness (amplitude), so 25% is about 3.9 semitones up or 5 down for
-pitch and about 1.9 dB up or 2.5 dB down for volume. Pauses can't be compared
+volume as loudness (amplitude), so 50% is about 7 semitones up or 12 down for
+pitch and about 3.5 dB up or 6 dB down for volume. Pauses can't be compared
 for a player whose usual is no pauses at all. Ordinary speech and unclear
 transcripts raise no alert.
 

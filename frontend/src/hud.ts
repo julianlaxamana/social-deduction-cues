@@ -117,7 +117,7 @@ export const HUD_HTML = `
         <span>
           <strong>Speech alerts <em>possible reasons by Google Gemini</em></strong>
           <small>Tells the table when my pitch, pace, volume or pauses are
-          more than 25% above or below my usual. Only then do those words and voice
+          more than 50% above or below my usual. Only then do those words and voice
           measurements go to Gemini, for possible reasons. It never says whether anyone
           is lying. Also shows me other players' alerts. Raw audio isn't saved.</small>
         </span>
@@ -412,7 +412,7 @@ export class Hud {
       reason.replaceChildren(label, alert.analysis ?? '')
     } else {
       reason.textContent = !alert
-        ? 'Watching for big voice changes (more than 25% off someone’s usual).'
+        ? 'Watching for big voice changes (more than 50% off someone’s usual).'
         : alert.analysisStatus === 'pending' ? 'Possible state: thinking…' : 'Possible state unavailable.'
     }
   }
