@@ -1,10 +1,14 @@
 <p align="center">
-  <img src="docs/assets/img/logo.svg" alt="Liar's Table logo" width="128">
+  <img src="docs/assets/img/logo.svg" alt="Liar's Table logo" width="112">
 </p>
 
-# Liar's Table
+<h1 align="center">Liar's Table</h1>
 
-A 3D bluffing game for 2–4 players with live voice chat, inspired by Liar's Bar.
+<p align="center">
+  A 3D bluffing game for 2–4 players with live voice chat, inspired by Liar's Bar.
+</p>
+
+<br>
 
 ## How to play
 
