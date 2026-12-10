@@ -115,33 +115,39 @@ The first 5 utterances only build that baseline, so they show as calibrating.
 Only speech that Whisper found words in counts, and turning captions off stops
 pitch too. A change in pitch is a hint, not proof of a lie.
 
-## Gemini play reference
+## Speech alerts
+
+The Settings screen (from the main menu or the in-game Settings button) lets
+each player opt in to **Speech alerts**, independently of captions, saving
+transcripts, and the Claude recap. There is no live guess about whether a play
+is a lie.
+
+For an opted-in speaker, everything the server transcribes (all their speech
+with captions on, only their own turns with captions off) is compared with their
+own earlier utterances (at least five). If pitch, pace, volume or the
+share of the speech spent pausing is **more than 25% above or below** their usual
+value, opted-in players see a large speech alert at the lower left for 20 seconds: which measurement
+changed, by how much, and the actual numbers. The check itself is plain
+arithmetic in `backend/speech_alerts.py`. Pitch is compared as frequency and
+volume as loudness (amplitude), so 25% is about 3.9 semitones up or 5 down for
+pitch and about 1.9 dB up or 2.5 dB down for volume. Pauses can't be compared
+for a player whose usual is no pauses at all. Ordinary speech and unclear
+transcripts raise no alert.
+
+Only when there is an alert, that utterance's transcript and the changed
+measurements go to Gemini, which names one likely ordinary emotion or state in
+a short phrase ("Excited", "Thinking aloud", "Hesitant" and so on). It is never
+given the cards or the table rank, and a reply that talks about lying is
+discarded. Without Gemini the alert still shows the numbers and says the
+analysis is unavailable.
 
 Set `GEMINI_API_KEY` in the backend process environment before running
 `uv run --locked main.py`. Set `GEMINI_MODEL` to override the default
-`gemini-3.5-flash-lite`. Run `uv run --locked probe_gemini.py` from
-`backend/` to list models that support `generateContent` and try the configured
-model with a synthetic claim.
-
-The Settings screen (from the main menu or the in-game Settings button) lets each player opt in to real-time AI hints independently of
-captions, saving transcripts, and the Claude recap. For opted-in speakers the
-server sends a relevant transcript and available voice measurements to Google.
-The service does not receive raw audio, and the game server does not save it.
-Say a claim during your turn and play shortly after. Short claims work too.
-An automated play with no reliable claim uses only public game context.
-Only opted-in players see the status box at the lower left. It shows progress,
-the result, or why there is no guess, and resets when the play is no longer callable.
-It also shows any calibrated pitch, pace, and pause changes from the speaker's
-own baseline and indicates if Gemini cited one. Each metric needs five previous
-valid utterances from that speaker. A voice change alone does not establish a bluff.
-Players make their own calls.
-
-The game log records the category, play sequence, elapsed milliseconds from
-the accepted play, which metrics were included, a diagnostic code, and whether
-the server published the status. The
-explanation stays in memory because it may quote the transcript.
-The model probe uses only synthetic text. Review the Gemini service's data
-terms before sending real player speech.
+`gemini-3.5-flash-lite`. Run `uv run --locked probe_gemini.py` from `backend/`
+to list models that support `generateContent` and try the configured model
+with a synthetic alert. The game log records a `speech-alert` event with the
+metrics and their direction (and the play it led up to, if said on the speaker's turn), but not the analysis, which may quote speech.
+Review the Gemini service's data terms before sending real player speech.
 
 ## Game logs
 
@@ -215,7 +221,7 @@ everyone or one player:
 - **Suspicious moments**: plays with warning signs, and whether each was a lie.
   A play is flagged if, during that turn, the player's voice changed noticeably,
   they said "um" or "uh", they took at least 1.5× (and 4 seconds more than)
-  their usual time, or the AI hint thought it was a bluff. Each player gets a
+  their usual time, or the table was shown a speech alert about it. Each player gets a
   count of how many flagged plays were lies.
 
 The Voice tab puts the transcript beside the graphs. Click a line, or a point

@@ -2,8 +2,10 @@
 
 It also relays the WebRTC offers, answers and ICE candidates players need to
 connect to each other directly. Live voice never passes through this server;
-the only audio it receives is what players send to be captioned. When every
-player opts in, a finished game is sent to Claude for a summary.
+the only audio it receives is what players send to be captioned. Players who
+opt in to speech alerts are told when someone's voice on their turn differs a lot
+from their usual, with possible reasons from Gemini (never a guess about lying).
+When every player opts in, a finished game is sent to Claude for a summary.
 """
 
 import asyncio
@@ -11,6 +13,7 @@ import json
 import logging
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from uuid import uuid4
 
@@ -21,7 +24,7 @@ from ai_summary import SummaryUnavailable, summarize
 from captions import BYTES_PER_SECOND, Transcription, load_model, transcribe
 from game import Game, IllegalMove, Phase, Rules
 from game_log import GameLog
-from gemini_judgment import insufficient, judge_play
+from speech_alerts import explain, find_anomalies
 from recap import build_recap
 from voice_features import VoiceBaseline, measure_voice
 
@@ -53,9 +56,9 @@ MAX_SPEECH_BYTES = BYTES_PER_SECOND * 10
 MAX_PENDING_CAPTIONS = 8
 # Quieter than any microphone picks up; a reported volume below this is wrong.
 MIN_VOLUME_DB = -100.0
-MAX_PENDING_JUDGMENTS = 8
+MAX_PENDING_ALERTS = 8
+alert_count = 0
 CLAIM_LOOKBACK_SECONDS = 8.0
-CLAIM_WAIT_SECONDS = 2.5
 
 
 @dataclass(frozen=True)
@@ -129,7 +132,7 @@ join_lock = asyncio.Lock()
 # Whisper uses every CPU core, so utterances take turns, in the order spoken.
 transcribe_lock = asyncio.Lock()
 caption_tasks: set[asyncio.Task] = set()
-judgment_tasks: set[asyncio.Task] = set()
+alert_tasks: set[asyncio.Task] = set()
 
 
 async def send(peer: Peer, message: dict) -> None:
@@ -238,7 +241,9 @@ async def send_state(room: Room) -> None:
                     "secondsLeft": room.game and max(
                         0, room.deadline - asyncio.get_running_loop().time(),
                     ),
-                    "playReference": room.play_reference if peer.gemini_analysis and current_reference(room) else None,
+                    "playReference": (
+                        room.play_reference if peer.gemini_analysis and current_reference(room) else None
+                    ),
                     "recap": room.recap and {**room.recap, "ai": room.ai_summary},
                     "hostId": host_id(room),
                     "rules": room.rules.to_dict(PHASE_SECONDS[Phase.PLAYING]),
@@ -332,82 +337,11 @@ async def sync_after_action(room: Room, previous_seq: int, *, automatic: bool) -
         finish_speech(room, peer)
 
     reference = {
-        "gameId": log.id, "round": game.round, "playSeq": play.seq, "status": "analyzing",
+        "gameId": log.id, "round": game.round, "playSeq": play.seq,
+        "playerId": peer.id, "playerName": peer.name,
     }
     room.play_reference = reference
-    played_at = log.now()
-    if len(judgment_tasks) >= MAX_PENDING_JUDGMENTS:
-        reference["status"] = "unavailable"
-        log.write(
-            "play-judgment", playerId=peer.id, playSeq=play.seq, judgment="insufficient_evidence",
-            diagnostic="over_capacity", metrics=[], elapsedMs=0, published=True,
-        )
-    else:
-        task = asyncio.create_task(record_judgment(
-            room, log, peer.id, reference, game.table_rank, len(play.cards), claim,
-            played_at, automatic,
-        ))
-        judgment_tasks.add(task)
-        task.add_done_callback(judgment_tasks.discard)
     await sync_room(room)
-
-
-async def record_judgment(
-    room: Room, log: GameLog, player_id: str, reference: dict, table_rank: str,
-    card_count: int, claim: Claim | None, played_at: float, automatic: bool,
-) -> None:
-    def still_callable() -> bool:
-        return room.play_reference is reference and current_reference(room) and player_id in room.peers
-
-    evidence = None
-    diagnostic = "no_matching_speech"
-    if claim:
-        try:
-            evidence = await asyncio.wait_for(
-                asyncio.shield(claim.evidence), CLAIM_WAIT_SECONDS,
-            )
-        except TimeoutError:
-            diagnostic = "transcript_timeout"
-    if evidence and not evidence.transcription.reliable:
-        diagnostic = "uncertain_transcript"
-        evidence = None
-    if not still_callable():
-        attempt = insufficient("The play is no longer callable.", "stale_play")
-    elif evidence or automatic:
-        attempt = await judge_play(
-            table_rank=table_rank, card_count=card_count,
-            transcript=evidence.transcription.text if evidence else None,
-            speech_features=evidence.features if evidence else {},
-            baseline=evidence.baseline if evidence else None,
-            automatic=automatic,
-        )
-    else:
-        attempt = insufficient("No reliable speech was available.", diagnostic)
-    result = attempt.result
-    play_seq = reference["playSeq"]
-    log.judgments[play_seq] = result
-    elapsed_ms = round((log.now() - played_at) * 1000)
-    publish = still_callable()
-    log.write(
-        "play-judgment", playerId=player_id, playSeq=play_seq, judgment=result.judgment,
-        elapsedMs=elapsed_ms, published=publish, diagnostic=attempt.diagnostic,
-        metrics=list(attempt.metrics),
-        calibratedMetrics=[item["metric"] for item in attempt.comparisons],
-        modelVoiceMetric=result.voice_metric,
-    )
-    if publish:
-        status = (
-            "unavailable"
-            if attempt.diagnostic in ("not_configured", "api_timeout", "api_error")
-            else result.judgment
-        )
-        room.play_reference = {**reference, "status": status}
-        room.play_reference["voiceComparisons"] = attempt.comparisons
-        room.play_reference["modelVoiceMetric"] = result.voice_metric
-        if status in ("likely_bluff", "likely_truthful"):
-            room.play_reference["explanation"] = result.explanation
-        # Updating the reference must not restart the game timer.
-        await send_state(room)
 
 
 def start_claim(room: Room, peer: Peer, message: dict) -> None:
@@ -464,6 +398,8 @@ async def caption_speech(
                 latest = log.last_round_transcript()
                 if latest != room.round_transcript:
                     await send_state(room)
+        if peer.gemini_analysis and transcription.reliable:
+            start_alert(room, peer, log, find_anomalies(baseline), text)
         if not show_caption:
             return
         caption = {
@@ -474,6 +410,51 @@ async def caption_speech(
             "voice": baseline,
         }
         await asyncio.gather(*(send(other, caption) for other in room.peers.values()))
+
+
+def start_alert(room: Room, peer: Peer, log: GameLog | None, anomalies: list[dict], text: str) -> None:
+    """Shows the table a speech alert when something the player said was far off their usual."""
+    if not anomalies or len(alert_tasks) >= MAX_PENDING_ALERTS:
+        return
+    task = asyncio.create_task(send_alert(room, peer, log, anomalies, text))
+    alert_tasks.add(task)
+    task.add_done_callback(alert_tasks.discard)
+
+
+async def send_alert(room: Room, peer: Peer, log: GameLog | None, anomalies: list[dict], text: str) -> None:
+    global alert_count
+    alert_count += 1
+    alert = {
+        "type": "speech-alert", "id": alert_count, "playerId": peer.id, "playerName": peer.name,
+        "anomalies": anomalies, "analysisStatus": "pending",
+    }
+
+    async def show(message: dict) -> None:
+        # Only players who turned speech alerts on see them.
+        await asyncio.gather(*(
+            send(other, message) for other in room.peers.values() if other.gemini_analysis
+        ))
+
+    started = time.monotonic()
+    game = room.game
+    # Said on their own turn: the alert belongs to the play they are about to make.
+    play_seq = (
+        game.play_seq + 1
+        if game and game.phase is Phase.PLAYING and game.current.id == peer.id else None
+    )
+    await show(alert)
+    analysis, diagnostic = await explain(anomalies, text)
+    await show({
+        **alert, "analysisStatus": "ready" if analysis else "unavailable",
+        **({"analysis": analysis} if analysis else {}),
+    })
+    if log and room.log is log and game:
+        # The analysis can quote speech, so it stays out of the log.
+        log.write(
+            "speech-alert", playerId=peer.id, round=game.round, playSeq=play_seq,
+            metrics=[{"metric": a["metric"], "direction": a["direction"]} for a in anomalies],
+            analysis=diagnostic, elapsedMs=round((time.monotonic() - started) * 1000),
+        )
 
 
 def finish_speech(room: Room, peer: Peer, volume: float | None = None) -> None:

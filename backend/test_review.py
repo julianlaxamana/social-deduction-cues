@@ -100,3 +100,17 @@ def test_lines_points_and_moments_share_utterance_ids():
     assert moment["utteranceIds"] == [point["id"]] == [line["id"]]
     assert moment["window"] == [18.0, 34.0]
     assert line["turn"] == {"round": 1, "start": 18.0, "played": 32.0, "lied": True, "auto": False}
+
+
+def test_speech_alerts_shown_live_appear_in_the_review():
+    alert = {"t": 7, "event": "speech-alert", "playerId": "b", "round": 1, "playSeq": 2,
+             "metrics": [{"metric": "speed", "direction": "up"}], "analysis": "ready", "elapsedMs": 900}
+    review = build_review(game([alert]))
+    moment = next(m for m in review["moments"] if m["playerId"] == "b")
+    assert moment["lied"] is False
+    assert {"kind": "ai", "text": "Speech alert shown: faster pace"} in moment["signals"]
+
+
+def test_old_logs_name_the_old_ai_hint():
+    [moment] = build_review(game())["moments"]
+    assert {"kind": "ai", "text": "Older AI hint said likely bluff"} in moment["signals"]

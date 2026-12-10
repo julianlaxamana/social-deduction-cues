@@ -42,6 +42,14 @@ def _claim(count: int, rank: str | None) -> str:
 def _midpoint(speech: dict) -> float:
     return (speech["t"] + speech.get("end", speech["t"])) / 2
 
+# How a speech alert's change is described in the review: (up, down).
+ALERT_WORDS = {
+    "pitch": ("higher pitch", "lower pitch"),
+    "speed": ("faster pace", "slower pace"),
+    "volume": ("louder", "quieter"),
+    "pauses": ("more pauses", "fewer pauses"),
+}
+
 
 def build_review(events: list[dict]) -> dict:
     names: dict[str, str] = {}
@@ -64,6 +72,9 @@ def build_review(events: list[dict]) -> dict:
     speech = sorted((e for e in events if e["event"] == "speech"), key=lambda e: e["t"])
     # Ids link a line of the transcript to its points on the voice charts.
     ids = {id(utterance): index for index, utterance in enumerate(speech)}
+    # Speech alerts the table was shown during the game.
+    alerts = {e["playSeq"]: e["metrics"] for e in events if e["event"] == "speech-alert"}
+    # Games logged before speech alerts had a Gemini guess instead.
     judgments = {
         e["playSeq"]: e["judgment"] for e in events if e["event"] == "play-judgment"
     }
@@ -222,8 +233,11 @@ def build_review(events: list[dict]) -> dict:
             signals.append({
                 "kind": "time", "text": f"Took {seconds:.0f}s, usually {usual:.0f}s",
             })
+        if metrics := alerts.get(turn["seq"]):
+            changes = ", ".join(ALERT_WORDS[m["metric"]][m["direction"] == "down"] for m in metrics)
+            signals.append({"kind": "ai", "text": f"Speech alert shown: {changes}"})
         if judgments.get(turn["seq"]) == "likely_bluff":
-            signals.append({"kind": "ai", "text": "AI hint said likely bluff"})
+            signals.append({"kind": "ai", "text": "Older AI hint said likely bluff"})
 
         stats = summary[player_id]
         stats["plays"] += 1

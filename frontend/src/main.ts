@@ -3,7 +3,7 @@ import { resumeAudio, setEffectsVolume } from './audio.ts'
 import { SpeechCapture } from './captions.ts'
 import { RoomConnection } from './connection.ts'
 import { HUD_HTML, Hud } from './hud.ts'
-import type { PlayReference, RoomState, ServerMessage } from './protocol.ts'
+import type { RoomState, ServerMessage, SpeechAlert } from './protocol.ts'
 import { BarScene } from './scene/scene.ts'
 import { loadSettings, saveSettings, type Settings } from './settings.ts'
 import { TALK_HTML, TalkPanel } from './talk.ts'
@@ -77,19 +77,30 @@ function render(): void {
       roomName, selfId, latest.players, (id) => voice.connectionState(id), latest.hostId, latest.rules,
     )
   }
-  const reference = latest.playReference
-  hud.showPlayReference(geminiAnalysis && !!latest.game && latest.game.phase !== 'over',
-    reference && isCurrentReference(reference) ? reference : null)
+  showAlert()
   hud.showRecap(latest.recap, selfId, (id) => talk.colorOf(id))
   talk.showRoundTranscript(latest.roundTranscript ?? null)
 }
 
-function isCurrentReference(reference: PlayReference): boolean {
-  const game = latest?.game
-  return latest?.gameId === reference.gameId &&
-    game?.phase === 'playing' &&
-    game.round === reference.round &&
-    game.lastPlay?.seq === reference.playSeq
+// The latest speech alert stays up this long, then the box goes back to waiting.
+const ALERT_SECONDS = 20
+let speechAlert: SpeechAlert | null = null
+let alertTimer: number | undefined
+
+function showAlert(): void {
+  hud.showSpeechAlert(geminiAnalysis && !!latest?.game, speechAlert)
+}
+
+function receiveAlert(alert: SpeechAlert): void {
+  // A Gemini update for an older alert must not replace a newer one.
+  if (speechAlert && alert.id < speechAlert.id) return
+  speechAlert = alert
+  window.clearTimeout(alertTimer)
+  alertTimer = window.setTimeout(() => {
+    speechAlert = null
+    showAlert()
+  }, ALERT_SECONDS * 1000)
+  showAlert()
 }
 
 function handleMessage(message: ServerMessage): void {
@@ -100,6 +111,9 @@ function handleMessage(message: ServerMessage): void {
       break
     case 'error':
       hud.showToast(message.message)
+      break
+    case 'speech-alert':
+      receiveAlert(message)
       break
     case 'caption':
       if (captionsEnabled) talk.addCaption(message.playerId, message.name, message.text, message.voice)
@@ -166,7 +180,9 @@ function leave(reason = ''): void {
   connection?.close()
   connection = null
   latest = null
-  hud.showPlayReference(false, null)
+  window.clearTimeout(alertTimer)
+  speechAlert = null
+  hud.showSpeechAlert(false, null)
   selfId = ''
   speech.stop()
   voice.stop()

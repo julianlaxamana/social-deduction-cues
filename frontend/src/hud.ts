@@ -1,5 +1,5 @@
 import type {
-  AiSummary, GameView, PeerInfo, PlayerRecap, PlayReference, Recap, Rules,
+  AiSummary, GameView, PeerInfo, PlayerRecap, SpeechAlert, Recap, Rules,
 } from './protocol.ts'
 import { RANK_NAMES, REVOLVER_CHAMBERS } from './protocol.ts'
 import { GameReview, REVIEW_HTML } from './review.ts'
@@ -48,7 +48,7 @@ export const HUD_HTML = `
 
   <p class="notice">
     Your microphone is live for the whole table. Speech goes to the game server
-    for captions when they're on, and for AI hints on your turns if you opt in.
+    for captions when they're on, and for speech alerts on your turns if you opt in.
     Plays and hands are logged on the server after each game.
   </p>
 
@@ -115,9 +115,11 @@ export const HUD_HTML = `
       <label class="option">
         <input id="gemini-analysis" type="checkbox" />
         <span>
-          <strong>Live AI hints <em>Google Gemini</em></strong>
-          <small>Short transcripts and voice measurements from my turns go to Gemini
-          and turn on the AI box. Raw audio isn't saved. Separate from saving my transcript.</small>
+          <strong>Speech alerts <em>possible reasons by Google Gemini</em></strong>
+          <small>Tells the table when my pitch, pace, volume or pauses are
+          more than 25% above or below my usual. Only then do those words and voice
+          measurements go to Gemini, for possible reasons. It never says whether anyone
+          is lying. Also shows me other players' alerts. Raw audio isn't saved.</small>
         </span>
       </label>
       <label class="option">
@@ -242,10 +244,10 @@ export const HUD_HTML = `
 <div id="flash"></div>
 <div class="speech-overlay">
   <aside id="play-reference" role="status" aria-atomic="true" hidden>
-    <strong>AI reference</strong>
-    <div id="reference-label"></div>
-    <p id="reference-reason" hidden></p>
-    <p id="reference-voice" hidden></p>
+    <strong id="reference-title">Speech alerts</strong>
+    <ul id="reference-changes"></ul>
+    <p id="reference-reason"></p>
+    <p class="reference-note">A change in someone's voice isn't proof of a lie.</p>
   </aside>
 </div>
 
@@ -267,14 +269,6 @@ const OUTCOME_LABELS: Record<PlayerRecap['outcome'], string> = {
   left: 'Left',
   survived: 'Survived',
 }
-const REFERENCE_LABELS: Record<PlayReference['status'], string> = {
-  analyzing: 'Analyzing…',
-  insufficient_evidence: 'Insufficient evidence',
-  unavailable: 'Unavailable',
-  likely_bluff: 'Likely bluff',
-  likely_truthful: 'Likely truthful',
-}
-const VOICE_LABELS = { pitch: 'Pitch', speed: 'Pace', volume: 'Volume', pauses: 'Pauses' }
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T
@@ -386,33 +380,41 @@ export class Hud {
     return !this.playButton.disabled && !this.actions.hidden
   }
 
-  showPlayReference(visible: boolean, reference: PlayReference | null): void {
-    const hint = element<HTMLDivElement>('play-reference')
-    hint.hidden = !visible
-    const label = reference ? REFERENCE_LABELS[reference.status] : 'Waiting for a play'
-    const reason = reference?.explanation ?? ''
-    const labelNode = element<HTMLElement>('reference-label')
-    const reasonNode = element<HTMLParagraphElement>('reference-reason')
-    if (labelNode.textContent !== label) labelNode.textContent = label
-    if (reasonNode.textContent !== reason) reasonNode.textContent = reason
-    reasonNode.hidden = !reason
-    const voiceNode = element<HTMLParagraphElement>('reference-voice')
-    const comparisons = reference?.voiceComparisons ?? []
-    let voiceText = ''
-    if (reference && reference.status !== 'analyzing') {
-      if (comparisons.length) {
-        const values = comparisons.map(({ metric, value, unit }) =>
-          `${VOICE_LABELS[metric]} ${value > 0 ? '+' : ''}${value} ${unit}`)
-        const cited = reference.modelVoiceMetric
-        voiceText = `Compared with usual: ${values.join(' · ')}.`
-        if (cited) voiceText += ` AI cited ${VOICE_LABELS[cited].toLowerCase()} as context.`
-        else if (reference.status !== 'unavailable') voiceText += ' AI cited no voice change.'
-      } else {
-        voiceText = 'No calibrated voice comparison for this play.'
-      }
+  /**
+   * The speech alert box at the lower left, shown during a game to players who
+   * turned speech alerts on. `alert` is the latest alert, or null for none.
+   */
+  showSpeechAlert(visible: boolean, alert: SpeechAlert | null): void {
+    const box = element<HTMLElement>('play-reference')
+    box.hidden = !visible
+    if (!visible) return
+    const key = JSON.stringify(alert)
+    if (box.dataset.shown === key) return
+    box.dataset.shown = key
+
+    box.classList.toggle('alerting', !!alert)
+    element('reference-title').textContent = alert ? `⚠ ${alert.playerName}` : 'Speech alerts'
+    // Speech-derived text is only ever set as text, never as HTML.
+    element('reference-changes').replaceChildren(...(alert?.anomalies ?? []).map((change) => {
+      const item = document.createElement('li')
+      item.className = `change-${change.direction}`
+      const measured = document.createElement('small')
+      measured.textContent = change.value !== null && change.usual !== null
+        ? `${change.value} vs usual ${change.usual} ${change.unit}` : ''
+      item.append(`${change.direction === 'up' ? '▲' : '▼'} ${change.text}`, measured)
+      return item
+    }))
+    const reason = element('reference-reason')
+    reason.classList.toggle('reason-phrase', alert?.analysisStatus === 'ready')
+    if (alert?.analysisStatus === 'ready') {
+      const label = document.createElement('small')
+      label.textContent = 'Possible state'
+      reason.replaceChildren(label, alert.analysis ?? '')
+    } else {
+      reason.textContent = !alert
+        ? 'Watching for big voice changes (more than 25% off someone’s usual).'
+        : alert.analysisStatus === 'pending' ? 'Possible state: thinking…' : 'Possible state unavailable.'
     }
-    if (voiceNode.textContent !== voiceText) voiceNode.textContent = voiceText
-    voiceNode.hidden = !voiceText
   }
 
   get canCall(): boolean {
@@ -502,7 +504,7 @@ export class Hud {
     element('effects-volume-value').textContent = `${Math.round(settings.effectsVolume * 100)}%`
     const shared = [
       settings.saveSpeech && 'transcript saved',
-      settings.geminiAnalysis && 'AI hints',
+      settings.geminiAnalysis && 'speech alerts',
       settings.aiRecap && 'Claude recap',
     ].filter(Boolean)
     this.settingsSummary.textContent = [
