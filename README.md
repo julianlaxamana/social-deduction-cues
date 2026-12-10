@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/img/logo.svg" alt="Liar's Table logo" width="128">
+</p>
+
 # Liar's Table
 
 A 3D bluffing game for 2–4 players with live voice chat, inspired by Liar's Bar.
