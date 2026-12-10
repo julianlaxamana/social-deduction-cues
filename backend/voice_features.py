@@ -165,8 +165,10 @@ class VoiceBaseline:
             "trend": "calibrating",
         }
         if len(history) >= MIN_BASELINE_UTTERANCES:
-            change = feature.difference(value, float(np.median(history)))
+            usual = float(np.median(history))
+            change = feature.difference(value, usual)
             reading["change"] = round(change, 1)
+            reading["usual"] = round(usual, feature.digits or None)
             if change >= feature.noticeable:
                 reading["trend"] = "higher"
             elif change <= -feature.noticeable:

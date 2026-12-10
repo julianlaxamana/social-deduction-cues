@@ -37,7 +37,7 @@ You get the full record of one game, with every hand revealed, followed by an
 analysis of it. Speech lines may end with a voice note in brackets: how that
 remark compared with the speaker's own usual pitch, pace, volume and pauses,
 and whether they said "um" or "uh". The analysis lists the plays that showed
-warning signs (a voice change, fillers, an unusually long think, or an AI hint)
+warning signs (a voice change, fillers, an unusually long think, or a speech alert)
 and whether each was really a lie, how often each player's warning signs
 matched their lies, and patterns in their timing.
 

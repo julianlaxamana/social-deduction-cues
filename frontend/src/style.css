@@ -1370,6 +1370,74 @@ label.option.compact {
   color: #fff3dc;
 }
 
+#reference-changes {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Blue and red only say which way a number moved. */
+#reference-changes .change-up {
+  color: #8ec5ff;
+}
+
+#reference-changes .change-down {
+  color: #ff8f80;
+}
+
+#play-reference.alerting {
+  border-color: #ffd07a;
+}
+
+#play-reference .reference-note {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* A live speech alert: big enough to notice mid-game. */
+#play-reference.alerting {
+  width: min(100%, 340px);
+  padding: 12px 14px;
+  border: 2px solid #ffd07a;
+  box-shadow: 0 0 18px rgba(255, 208, 122, 0.35);
+  font-size: 16px;
+}
+
+#play-reference.alerting strong {
+  font-size: 18px;
+}
+
+#play-reference.alerting #reference-changes li {
+  margin: 5px 0;
+  padding: 4px 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Gemini's one-phrase possible state, the main thing to read. */
+#play-reference .reason-phrase {
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffe7b0;
+}
+
+#play-reference .reason-phrase small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+#play-reference #reference-changes small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+
 #prompt.urgent {
   color: #ff9d8f;
 }

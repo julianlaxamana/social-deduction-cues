@@ -72,7 +72,7 @@ def test_calibrates_before_comparing():
 
 def test_notices_a_raised_pitch_in_semitones():
     reading = calibrated(pitch=150).compare({"pitch": 180})["pitch"]
-    assert reading == {"value": 180, "change": 3.2, "trend": "higher"}
+    assert reading == {"value": 180, "change": 3.2, "trend": "higher", "usual": 150}
 
 
 def test_notices_a_lowered_pitch():
@@ -91,13 +91,13 @@ def test_one_odd_utterance_barely_moves_the_baseline():
 
 def test_notices_faster_talking_in_percent():
     reading = calibrated(speed=4.0).compare({"speed": 5.0})["speed"]
-    assert reading == {"value": 5.0, "change": 25.0, "trend": "higher"}
+    assert reading == {"value": 5.0, "change": 25.0, "trend": "higher", "usual": 4.0}
 
 
 def test_notices_more_pausing_in_percentage_points():
     # Most people's usual is no pauses at all, which a ratio could not handle.
     reading = calibrated(pauses=0).compare({"pauses": 20})["pauses"]
-    assert reading == {"value": 20, "change": 20, "trend": "higher"}
+    assert reading == {"value": 20, "change": 20, "trend": "higher", "usual": 0}
 
 
 def test_each_feature_calibrates_separately():

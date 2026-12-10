@@ -183,14 +183,40 @@ export interface RoundTranscript {
   lines: RoundTranscriptLine[]
 }
 
+/** One measurement that was more than 50% from the speaker's usual value. */
+export interface SpeechAnomaly {
+  metric: VoiceFeature
+  direction: 'up' | 'down'
+  /** How far from the usual value, in percent, rounded. */
+  percent: number
+  value: number | null
+  usual: number | null
+  unit: string
+  /** e.g. "Pace 53% faster than usual". */
+  text: string
+}
+
+/** The play that can currently be called. */
 export interface PlayReference {
   gameId: string
   round: number
   playSeq: number
-  status: 'analyzing' | 'insufficient_evidence' | 'unavailable' | 'likely_bluff' | 'likely_truthful'
-  explanation?: string
-  voiceComparisons?: { metric: VoiceFeature; value: number; unit: string }[]
-  modelVoiceMetric?: VoiceFeature | null
+  playerId: string
+  playerName: string
+}
+
+/**
+ * Something a player said was more than 50% off their usual voice. Sent again
+ * with Gemini's possible reasons once they arrive. It never says whether anyone lied.
+ */
+export interface SpeechAlert {
+  type: 'speech-alert'
+  id: number
+  playerId: string
+  playerName: string
+  anomalies: SpeechAnomaly[]
+  analysisStatus: 'pending' | 'ready' | 'unavailable'
+  analysis?: string
 }
 
 /** One measurement of an utterance, compared with the speaker's usual voice. */
@@ -226,6 +252,7 @@ export type ServerMessage =
       text: string
       voice: VoiceReadings
     }
+  | SpeechAlert
   | RoomState
 
 export type ClientMessage =

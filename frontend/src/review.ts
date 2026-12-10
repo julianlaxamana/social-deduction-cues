@@ -538,7 +538,7 @@ export class GameReview {
       moments.length ? list : make('p', 'review-empty', 'No plays showed warning signs.'),
       make('p', 'review-note',
         'A play is flagged when the player spoke noticeably differently from their usual voice, ' +
-        'said “um” or “uh”, took much longer than usual, or the AI hint thought it was a bluff. ' +
+        'said “um” or “uh”, took much longer than usual, or the table was shown a speech alert about it. ' +
         'These are hints compared with each player’s own habits, not proof.' +
         (noVoice ? ' Voice signs need players to save their transcript.' : '')),
     )

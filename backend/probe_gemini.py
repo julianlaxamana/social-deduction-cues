@@ -1,11 +1,11 @@
-"""Check Gemini model access with a synthetic game claim."""
+"""Check Gemini model access with a synthetic speech alert."""
 
 import asyncio
 import os
 
 from google import genai
 
-from gemini_judgment import DEFAULT_MODEL, judge_play
+from speech_alerts import DEFAULT_MODEL, explain
 
 
 async def main() -> int:
@@ -28,18 +28,19 @@ async def main() -> int:
                 if model not in supported:
                     print(f"{model} is unavailable. Set GEMINI_MODEL to an available Flash model.")
                     return 1
-                attempt = await judge_play(
-                    table_rank="Q", card_count=2,
-                    transcript="Two queens.", speech_features={}, client=client,
-                )
+                # Synthetic: no real player said this.
+                analysis, diagnostic = await explain([{
+                    "metric": "speed", "direction": "up", "percent": 60,
+                    "value": 5.6, "usual": 3.5, "unit": "syllables/s",
+                }], "Two queens, two queens!", client=client)
     except Exception as error:
         print(f"Gemini model discovery failed ({type(error).__name__}).")
         return 1
 
-    if attempt.diagnostic in ("api_timeout", "api_error", "not_configured"):
-        print(f"{model} failed the generation probe. See the diagnostic above.")
+    if analysis is None:
+        print(f"{model} failed the generation probe ({diagnostic}).")
         return 1
-    print(f"{model} returned valid structured output: {attempt.result.judgment}")
+    print(f"{model} returned a possible analysis: {analysis}")
     return 0
 
 

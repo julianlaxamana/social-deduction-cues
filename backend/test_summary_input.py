@@ -18,7 +18,7 @@ def test_claude_reads_the_game_then_the_review():
     assert 'Ann says: "Um, two kings" [voice vs their usual: higher pitch' in record
     assert "- Ann: 1 lies in 4 plays; 1 plays showed warning signs, 1 of them really lies" in found
     assert "Round 1: Ann played 2 as Kings (really Queen, Joker, a lie, called by Bob)" in found
-    assert "AI hint said likely bluff" in found and 'Said: "Um, two kings"' in found
+    assert "Older AI hint said likely bluff" in found and 'Said: "Um, two kings"' in found
 
 
 def test_claude_is_told_the_signs_are_hints():

@@ -14,13 +14,9 @@ import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from transcript import public_round, render_round, round_of
-
-if TYPE_CHECKING:
-    from gemini_judgment import Judgment
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +37,6 @@ class GameLog:
         self.started = time.monotonic()
         # Also kept in memory, so a recap works even if the file can't be written.
         self.events: list[dict] = []
-        # Explanations may quote speech. Keep them out of the JSONL log.
-        self.judgments: dict[int, Judgment] = {}
         self.write("log-start", room=room_id, startedAt=started.isoformat())
 
     def now(self) -> float:
